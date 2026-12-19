@@ -2,12 +2,13 @@ import Link from "next/link";
 
 interface NavbarProps {
   activeStationsOnline?: number;
-  currentPath?: "/" | "/stations" | "/analytics";
+  currentPath?: "/" | "/charts" | "/stations" | "/analytics";
 }
 
 export function Navbar({ activeStationsOnline = 0, currentPath = "/" }: NavbarProps) {
   const navLinks = [
-    { href: "/", label: "Global Charts", id: "/" },
+    { href: "/", label: "Beranda", id: "/" },
+    { href: "/charts", label: "Top Chart", id: "/charts" },
     { href: "/stations", label: "Stasiun", id: "/stations" },
     { href: "/analytics", label: "Analitik", id: "/analytics" },
   ];

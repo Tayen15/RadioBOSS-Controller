@@ -17,6 +17,14 @@ function getCommitHash() {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  images: {
+    unoptimized: true,
+    remotePatterns: [
+      { protocol: "https", hostname: "i.ytimg.com" },
+      { protocol: "https", hostname: "lh3.googleusercontent.com" },
+      { protocol: "https", hostname: "**" },
+    ],
+  },
   env: {
     NEXT_PUBLIC_GIT_COMMIT_SHA: getCommitHash(),
   },

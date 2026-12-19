@@ -7,6 +7,7 @@ export interface ChartTrack {
   artist: string;
   album: string;
   genre: string;
+  thumbnail_url: string;
   duration_formatted: string;
   total_plays: number;
   unique_stations: number;
@@ -24,8 +25,10 @@ export interface NetworkStatsResult {
     active_stations_online: number;
   };
   live_ticker: Array<{
+    video_id?: string;
     title: string;
     artist: string;
+    thumbnail_url?: string;
     time_ago: string;
   }>;
 }
@@ -57,6 +60,31 @@ function formatAirtime(seconds: number): string {
   return `${h}j ${m}m`;
 }
 
+function formatRelativeTime(dateInput: Date | string | number): string {
+  const ts = new Date(dateInput).getTime();
+  if (!Number.isFinite(ts)) return "Baru saja";
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 1) return "Baru saja";
+  if (diffMin < 60) return `${diffMin} mnt lalu`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} jam lalu`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) return `${diffDays} hari lalu`;
+  const diffMonths = Math.floor(diffDays / 30);
+  return `${diffMonths} bln lalu`;
+}
+
+function resolveThumbnailUrl(rawUrl: unknown, videoId: string): string {
+  if (typeof rawUrl === "string" && rawUrl.trim().startsWith("http")) {
+    return rawUrl.trim();
+  }
+  const clean = videoId.trim();
+  if (clean.length >= 6 && /^[a-zA-Z0-9_-]+$/.test(clean)) {
+    return `https://i.ytimg.com/vi/${clean}/hqdefault.jpg`;
+  }
+  return "";
+}
+
 export async function getChartsData(
   category: string = "top50",
   limit: number = 50
@@ -79,6 +107,7 @@ export async function getChartsData(
         artist: "Sheila On 7",
         album: "Sheila On 7",
         genre: "Pop",
+        thumbnail_url: "https://i.ytimg.com/vi/k1BfsO0mxWQ/hqdefault.jpg",
         duration_formatted: "04:49",
         total_plays: 142,
         unique_stations: 28,
@@ -91,6 +120,7 @@ export async function getChartsData(
         artist: "Tulus",
         album: "Manusia",
         genre: "Pop",
+        thumbnail_url: "https://i.ytimg.com/vi/7q6B6J8lT3s/hqdefault.jpg",
         duration_formatted: "04:02",
         total_plays: 128,
         unique_stations: 24,
@@ -103,6 +133,7 @@ export async function getChartsData(
         artist: "Mahalini",
         album: "FABULA",
         genre: "Pop",
+        thumbnail_url: "",
         duration_formatted: "04:03",
         total_plays: 110,
         unique_stations: 19,
@@ -126,6 +157,8 @@ export async function getChartsData(
   if (category === "trending") {
     const fortyEightHoursAgo = new Date(now.getTime() - 48 * 3600 * 1000);
     matchStage = { created_at: { $gte: fortyEightHoursAgo } };
+  } else if (category === "alltime") {
+    matchStage = {};
   } else if (["morning", "afternoon", "night"].includes(category)) {
     matchStage = { time_belt: category };
   } else {
@@ -133,8 +166,8 @@ export async function getChartsData(
     matchStage = { created_at: { $gte: sevenDaysAgo } };
   }
 
-  const pipeline = [
-    { $match: matchStage },
+  const buildPipeline = (match: Record<string, unknown>) => [
+    { $match: match },
     {
       $group: {
         _id: "$video_id",
@@ -144,6 +177,7 @@ export async function getChartsData(
         artist: { $first: "$artist" },
         album: { $first: "$album" },
         genre: { $first: "$genre" },
+        thumbnail_url: { $first: "$thumbnail_url" },
         duration_seconds: { $first: "$duration_seconds" },
       },
     },
@@ -154,6 +188,7 @@ export async function getChartsData(
         artist: 1,
         album: 1,
         genre: 1,
+        thumbnail_url: 1,
         duration_seconds: 1,
         total_plays: 1,
         unique_stations: { $size: "$stations" },
@@ -163,18 +198,24 @@ export async function getChartsData(
     { $limit: safeLimit },
   ];
 
-  const results = await eventsCol.aggregate(pipeline).toArray();
+  let results = await eventsCol.aggregate(buildPipeline(matchStage)).toArray();
+  // Fallback to all-time chart if weekly/trending window has very few tracks
+  if (results.length < 3 && Object.keys(matchStage).length > 0) {
+    results = await eventsCol.aggregate(buildPipeline({})).toArray();
+  }
   const formattedTracks: ChartTrack[] = results.map((t, idx) => {
     const durSec = typeof t.duration_seconds === "number" ? t.duration_seconds : 0;
     const m = Math.floor(durSec / 60);
     const s = durSec % 60;
+    const vid = String(t.video_id || "");
     return {
       rank: idx + 1,
-      video_id: String(t.video_id || ""),
+      video_id: vid,
       title: String(t.title || "Unknown Title"),
       artist: String(t.artist || "Unknown Artist"),
       album: String(t.album || "Single"),
       genre: String(t.genre || "Pop"),
+      thumbnail_url: resolveThumbnailUrl(t.thumbnail_url, vid),
       duration_formatted: `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`,
       total_plays: Number(t.total_plays || 0),
       unique_stations: Number(t.unique_stations || 0),
@@ -246,13 +287,14 @@ export async function getNetworkStatsData(): Promise<NetworkStatsResult> {
   };
 
   const recentEvents = await eventsCol.find({}).sort({ created_at: -1 }).limit(8).toArray();
-  const now = Date.now();
   const liveTicker = recentEvents.map((e) => {
-    const diffMin = Math.max(1, Math.floor((now - new Date(e.created_at).getTime()) / 60000));
+    const vid = String(e.video_id || "");
     return {
+      video_id: vid,
       title: String(e.title || "Unknown Title"),
       artist: String(e.artist || "Unknown Artist"),
-      time_ago: `${diffMin}m lalu`,
+      thumbnail_url: resolveThumbnailUrl(e.thumbnail_url, vid),
+      time_ago: formatRelativeTime(e.created_at),
     };
   });
 
