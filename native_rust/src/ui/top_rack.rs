@@ -93,6 +93,14 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
             app.send_cmd(AppCommand::RefreshCacheStats);
         }
 
+        if slate_button(ui, "Mini")
+            .on_hover_text("Mode Mini Always-on-Top (Ctrl+M)")
+            .clicked()
+        {
+            let ctx = ui.ctx().clone();
+            app.toggle_mini_mode(&ctx);
+        }
+
         if app.update_dl_status.state == UpdateDownloadState::Downloaded
             && restart_update_button(ui).clicked()
         {
@@ -450,4 +458,162 @@ fn restart_update_button(ui: &mut egui::Ui) -> egui::Response {
         dark_txt,
     );
     resp
+}
+
+/// Compact Always-on-Top Floating Mini Deck (`~468x174`).
+pub fn render_mini_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
+    // Row 1: Draggable Mini Titlebar
+    let (bar_rect, bar_resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 26.0),
+        egui::Sense::click_and_drag(),
+    );
+    if bar_resp.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    if bar_resp.double_clicked() {
+        let ctx = ui.ctx().clone();
+        app.toggle_mini_mode(&ctx);
+    }
+
+    let mut bar_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(bar_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    bar_ui.spacing_mut().item_spacing.x = 8.0;
+
+    if let Some(ref tex) = app.logo_texture {
+        bar_ui.add(
+            egui::Image::new(tex)
+                .fit_to_exact_size(egui::vec2(18.0, 18.0))
+                .corner_radius(CornerRadius::same(4)),
+        );
+    }
+    let dot_col = if app.rb_status.connected {
+        STATUS_SUCCESS
+    } else {
+        STATUS_ERROR
+    };
+    let (dot_r, _) = bar_ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
+    bar_ui.painter().circle_filled(dot_r.center(), 3.5, dot_col);
+    bar_ui.label(bold_text("CastDeck Mini", 11.5, TEXT_SECONDARY));
+
+    bar_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if titlebar_win_btn(ui, WinBtnKind::Close).clicked() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if slate_button(ui, "Penuh")
+            .on_hover_text("Kembali ke Mode Penuh (Ctrl+M)")
+            .clicked()
+        {
+            let ctx = ui.ctx().clone();
+            app.toggle_mini_mode(&ctx);
+        }
+    });
+
+    ui.add_space(6.0);
+
+    // Row 2: Compact On-Air Status + Progress
+    let np = app.rb_status.now_playing.clone();
+    let status_str = np
+        .as_ref()
+        .map(|n| n.status.as_str())
+        .unwrap_or("disconnected");
+    let (badge_txt, badge_color) = if !app.rb_status.connected {
+        ("OFFLINE", STATUS_ERROR)
+    } else {
+        match status_str {
+            "playing" => ("ON-AIR", STATUS_ERROR),
+            "paused" => ("JEDA", STATUS_WARNING),
+            _ => ("STANDBY", TEXT_SECONDARY),
+        }
+    };
+
+    module_frame()
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                status_pill(ui, badge_txt, badge_color);
+                let title_txt = np
+                    .as_ref()
+                    .map(|n| n.title.as_str())
+                    .unwrap_or("RadioBOSS belum terhubung");
+                ui.add(
+                    egui::Label::new(bold_text(title_txt, 13.0, TEXT_PRIMARY)).truncate(),
+                );
+            });
+
+            if let Some(ref info) = np {
+                let pos_s = info.position.as_deref().unwrap_or("00:00");
+                let dur_s = info.duration.as_deref().unwrap_or("00:00");
+                let pos_sec = parse_duration_str(pos_s) as f32;
+                let dur_sec = parse_duration_str(dur_s).max(1) as f32;
+                let ratio = (pos_sec / dur_sec).clamp(0.0, 1.0);
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(mono_text(format!("{pos_s} / {dur_s}"), 10.5, AMBER_PRIMARY));
+                    let bw = ui.available_width().max(40.0);
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(bw, 4.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(2), CONTROL_BG);
+                    let mut fill = rect;
+                    fill.set_width(rect.width() * ratio);
+                    ui.painter().rect_filled(
+                        fill,
+                        CornerRadius::same(2),
+                        if info.status == "playing" {
+                            AMBER_PRIMARY
+                        } else {
+                            TEXT_MUTED
+                        },
+                    );
+                });
+            }
+        });
+
+    ui.add_space(6.0);
+
+    // Row 3: Compact Transport + Quick Search
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        ui.add_enabled_ui(app.rb_status.connected, |ui| {
+            if amber_button(ui, "▶").on_hover_text("Putar").clicked() {
+                app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Play));
+            }
+            if slate_button(ui, "||").on_hover_text("Jeda").clicked() {
+                app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Pause));
+            }
+            if slate_button(ui, ">>").on_hover_text("Lewati").clicked() {
+                app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Next));
+            }
+            if danger_button(ui, "■").on_hover_text("Stop").clicked() {
+                app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Stop));
+            }
+        });
+
+        let search_w = ui.available_width().max(100.0);
+        let edit = ui.add_sized(
+            [search_w, 30.0],
+            egui::TextEdit::singleline(&mut app.omnibox_input)
+                .hint_text("Cari lagu lalu Enter..."),
+        );
+        if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            let q = app.omnibox_input.trim().to_string();
+            if !q.is_empty() {
+                if q.starts_with("http://") || q.starts_with("https://") {
+                    app.send_cmd(AppCommand::ResolveUrl(q));
+                } else {
+                    app.last_search_query = q.clone();
+                    app.send_cmd(AppCommand::SearchSongs {
+                        query: q,
+                        include_all: app.search_include_all,
+                    });
+                }
+                let ctx = ui.ctx().clone();
+                app.toggle_mini_mode(&ctx);
+            }
+        }
+    });
 }

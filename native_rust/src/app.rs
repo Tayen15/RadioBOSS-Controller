@@ -138,6 +138,8 @@ pub struct RadioCasterApp {
 
     // Modals & Overlays
     pub is_settings_open: bool,
+    pub is_mini_mode: bool,
+    pub saved_full_size: egui::Vec2,
     pub settings_tab: SettingsTab,
     pub show_rb_password: bool,
     pub is_lyrics_open: bool,
@@ -226,6 +228,8 @@ impl RadioCasterApp {
             system_specs: None,
             ping_result: None,
             is_settings_open: false,
+            is_mini_mode: false,
+            saved_full_size: egui::vec2(1360.0, 860.0),
             settings_tab: SettingsTab::Connection,
             show_rb_password: false,
             is_lyrics_open: false,
@@ -279,7 +283,35 @@ impl RadioCasterApp {
         }
     }
 
+    pub fn toggle_mini_mode(&mut self, ctx: &egui::Context) {
+        if !self.is_mini_mode {
+            let cur = ctx.content_rect().size();
+            if cur.x >= 900.0 && cur.y >= 550.0 {
+                self.saved_full_size = cur;
+            }
+            self.is_mini_mode = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(440.0, 164.0)));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(468.0, 174.0)));
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::WindowLevel::AlwaysOnTop,
+            ));
+        } else {
+            self.is_mini_mode = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::WindowLevel::Normal,
+            ));
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(1024.0, 680.0)));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.saved_full_size));
+        }
+    }
+
     fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
+        let toggle_mini =
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::M));
+        if toggle_mini {
+            self.toggle_mini_mode(ctx);
+        }
         let focus_search = ctx.input_mut(|i| {
             i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
                 || i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)
@@ -485,6 +517,22 @@ impl eframe::App for RadioCasterApp {
         let ctx = ui.ctx().clone();
         handle_frameless_window_resize(&ctx);
         self.handle_global_shortcuts(&ctx);
+
+        if self.is_mini_mode {
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::NONE
+                        .fill(CHASSIS_BG)
+                        .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                        .inner_margin(egui::Margin::symmetric(12, 8)),
+                )
+                .show(ui, |ui| {
+                    crate::ui::top_rack::render_mini_deck(ui, self);
+                });
+            render_toasts(&ctx, &mut self.toasts);
+            return;
+        }
+
         let audio_state = self.audio.get_state();
 
         // Top Rack Bar (Zone 1)
