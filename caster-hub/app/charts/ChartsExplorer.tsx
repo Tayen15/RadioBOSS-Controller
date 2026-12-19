@@ -175,7 +175,7 @@ export function ChartsExplorer({
             onClick={() => setVisibleCount((prev) => prev + 20)}
             className="px-6 py-2.5 rounded-xl bg-slateDeck hover:bg-control text-zinc-200 border border-borderLine font-semibold text-xs sm:text-sm transition-colors"
           >
-            Muat lebih banyak ({activeTracks.length - visibleCount} tersisa)
+            Muat lebih banyak
           </button>
         </div>
       )}
