@@ -15,51 +15,6 @@ pub fn render_discovery_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         ui.horizontal(|ui| {
             ui.label(bold_text("Cari Lagu", 13.5, TEXT_PRIMARY));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Compact mode toggle: Lagu Resmi vs Semua (includes Videos/Covers/Remix)
-                let all_active = app.search_include_all;
-                if animated_segment_tab(
-                    ui,
-                    egui::vec2(58.0, 22.0),
-                    "Semua",
-                    all_active,
-                    false,
-                    5,
-                )
-                .clicked()
-                    && !all_active
-                {
-                    app.search_include_all = true;
-                    let q = app.omnibox_input.trim().to_string();
-                    if !q.is_empty() && !q.starts_with("http://") && !q.starts_with("https://") {
-                        app.last_search_query = q.clone();
-                        app.send_cmd(AppCommand::SearchSongs {
-                            query: q,
-                            include_all: true,
-                        });
-                    }
-                }
-                if animated_segment_tab(
-                    ui,
-                    egui::vec2(76.0, 22.0),
-                    "Lagu Resmi",
-                    !all_active,
-                    false,
-                    5,
-                )
-                .clicked()
-                    && all_active
-                {
-                    app.search_include_all = false;
-                    let q = app.omnibox_input.trim().to_string();
-                    if !q.is_empty() && !q.starts_with("http://") && !q.starts_with("https://") {
-                        app.last_search_query = q.clone();
-                        app.send_cmd(AppCommand::SearchSongs {
-                            query: q,
-                            include_all: false,
-                        });
-                    }
-                }
-
                 if !app.search_results.is_empty() {
                     status_pill(
                         ui,
@@ -104,10 +59,7 @@ pub fn render_discovery_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                         app.send_cmd(AppCommand::ResolveUrl(q));
                     } else {
                         app.last_search_query = q.clone();
-                        app.send_cmd(AppCommand::SearchSongs {
-                            query: q,
-                            include_all: app.search_include_all,
-                        });
+                        app.send_cmd(AppCommand::SearchSongs { query: q });
                     }
                 }
             }

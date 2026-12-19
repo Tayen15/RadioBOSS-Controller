@@ -606,10 +606,7 @@ pub fn render_mini_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     app.send_cmd(AppCommand::ResolveUrl(q));
                 } else {
                     app.last_search_query = q.clone();
-                    app.send_cmd(AppCommand::SearchSongs {
-                        query: q,
-                        include_all: app.search_include_all,
-                    });
+                    app.send_cmd(AppCommand::SearchSongs { query: q });
                 }
                 let ctx = ui.ctx().clone();
                 app.toggle_mini_mode(&ctx);

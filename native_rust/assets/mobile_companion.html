@@ -138,10 +138,6 @@
           <input id="searchInput" type="search" placeholder="Cari lagu atau artis..." onkeydown="if(event.key==='Enter')doSearch()" />
           <button class="btn amber" onclick="doSearch()">Cari</button>
         </div>
-        <div class="row" style="margin-top:8px;">
-          <button id="modeResmi" class="btn sm amber" onclick="setSearchMode(false)">Lagu Resmi</button>
-          <button id="modeSemua" class="btn sm" onclick="setSearchMode(true)">Semua / Video</button>
-        </div>
       </div>
       <div id="searchResults"></div>
       <audio id="previewAudio" controls class="hidden" style="width:100%;margin-top:8px;"></audio>
@@ -183,7 +179,6 @@
     const qs = new URLSearchParams(location.search);
     let token = qs.get('token') || localStorage.getItem('castdeck_pin') || '';
     if (qs.get('token')) localStorage.setItem('castdeck_pin', token);
-    let includeAll = false;
     let currentState = null;
     let ws = null;
     let currentTab = 'tabOnAir';
@@ -211,13 +206,6 @@
       document.querySelectorAll('#bottomNav button').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
       if (id === 'tabSets') loadSets();
-    }
-
-    function setSearchMode(all) {
-      includeAll = all;
-      document.getElementById('modeResmi').className = 'btn sm ' + (!all ? 'amber' : '');
-      document.getElementById('modeSemua').className = 'btn sm ' + (all ? 'amber' : '');
-      if (document.getElementById('searchInput').value.trim()) doSearch();
     }
 
     function parseSec(s) {
@@ -277,7 +265,7 @@
       if (!q) return;
       const box = document.getElementById('searchResults');
       box.innerHTML = '<div class="card"><p class="sub">Mencari lagu...</p></div>';
-      const r = await api('/api/mobile/search?q=' + encodeURIComponent(q) + '&all=' + (includeAll ? '1' : '0'));
+      const r = await api('/api/mobile/search?q=' + encodeURIComponent(q));
       if (!r.ok) { box.innerHTML = '<div class="card"><p class="sub">Gagal mencari.</p></div>'; return; }
       const tracks = await r.json();
       window._lastTracks = tracks;

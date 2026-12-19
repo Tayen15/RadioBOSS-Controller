@@ -105,7 +105,6 @@ export function InteractiveCastDeck() {
   ]);
 
   const [query, setQuery] = useState("");
-  const [includeAll, setIncludeAll] = useState(false);
   const [selected, setSelected] = useState<DemoTrack>(DEMO_CATALOG[2]);
   const [showCue, setShowCue] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -126,14 +125,13 @@ export function InteractiveCastDeck() {
   const filteredCatalog = useMemo(() => {
     const q = query.trim().toLowerCase();
     return DEMO_CATALOG.filter((t) => {
-      if (!includeAll && !t.official) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q)
       );
     });
-  }, [query, includeAll]);
+  }, [query]);
 
   const notify = (msg: string) => {
     setFeedback(msg);
@@ -300,30 +298,9 @@ export function InteractiveCastDeck() {
             <div className="lg:col-span-6 p-4 space-y-3 bg-[#09090B]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-white">Cari Lagu Studio</span>
-                <div className="inline-flex items-center p-0.5 rounded-lg bg-slateDeck border border-borderLine text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setIncludeAll(false)}
-                    className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
-                      !includeAll
-                        ? "bg-amberSignal text-carbon"
-                        : "text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    Lagu Resmi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIncludeAll(true)}
-                    className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
-                      includeAll
-                        ? "bg-amberSignal text-carbon"
-                        : "text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    Semua
-                  </button>
-                </div>
+                <span className="font-mono text-[10px] text-cyan-400 bg-cyan-400/10 border border-cyan-400/25 px-2 py-0.5 rounded-full">
+                  {filteredCatalog.length} Lagu
+                </span>
               </div>
 
               <input

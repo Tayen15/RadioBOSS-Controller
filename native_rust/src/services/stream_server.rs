@@ -196,13 +196,9 @@ async fn mobile_search_handler(
         return err.into_response();
     }
     let q = params.get("q").cloned().unwrap_or_default();
-    let include_all = matches!(
-        params.get("all").map(|s| s.as_str()),
-        Some("1" | "true" | "yes")
-    );
     match state
         .ytmusic
-        .search_songs_smart(&q, 15, include_all, &state.db)
+        .search_songs_smart(&q, 15, &state.db)
         .await
     {
         Ok(tracks) => {
@@ -317,7 +313,7 @@ async fn mobile_cue_handler(
     // Try finding matching track via smart search to get video_id + metadata
     let maybe_track = state
         .ytmusic
-        .search_songs_smart(trimmed, 1, false, &state.db)
+        .search_songs_smart(trimmed, 1, &state.db)
         .await
         .ok()
         .and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) });

@@ -29,7 +29,6 @@ pub enum AppCommand {
     SetAutoRefresh(bool),
     SearchSongs {
         query: String,
-        include_all: bool,
     },
     RecordSearchSelection {
         query: String,

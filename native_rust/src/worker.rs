@@ -377,14 +377,14 @@ async fn handle_command(
             }
         }
 
-        AppCommand::SearchSongs { query, include_all } => {
+        AppCommand::SearchSongs { query } => {
             emit(AppEvent::LoadingState {
                 key: "search",
                 active: true,
             });
             match services
                 .ytmusic
-                .search_songs_smart(&query, 15, include_all, &services.db)
+                .search_songs_smart(&query, 15, &services.db)
                 .await
             {
                 Ok(results) => {

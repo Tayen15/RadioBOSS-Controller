@@ -104,12 +104,11 @@ impl YtMusicService {
     }
 
     /// Multi-source smart search combining local SQLite library, official YouTube Music songs,
-    /// and automatic fallback to unfiltered/video tracks with Studio-Aware Reranking.
+    /// and unfiltered/video tracks in parallel with Studio-Aware Reranking.
     pub async fn search_songs_smart(
         &self,
         query: &str,
         limit: usize,
-        include_all: bool,
         db: &DatabaseService,
     ) -> Result<Vec<TrackItem>, String> {
         let clean_q = query.trim();
@@ -123,13 +122,21 @@ impl YtMusicService {
         let artist_weights = db.get_studio_artist_weights();
         let play_counts = db.get_track_play_counts();
 
-        // Layer 2: Official YouTube Music Songs
-        let official_res = self
-            .search_innertube_raw(clean_q, Some(FILTER_SONGS), "Pop")
-            .await;
+        // Layer 2 & 3: Query Official Songs + Unfiltered YouTube Music in parallel
+        let (official_res, unfiltered_res) = tokio::join!(
+            self.search_innertube_raw(clean_q, Some(FILTER_SONGS), "Pop"),
+            self.search_innertube_raw(clean_q, None, "YouTube"),
+        );
+
         let official_tracks = match official_res {
             Ok(v) => v,
             Err(e) => {
+                if let Ok(unfiltered) = unfiltered_res {
+                    let mut fallback = local_tracks;
+                    fallback.extend(unfiltered);
+                    fallback.truncate(limit);
+                    return Ok(fallback);
+                }
                 if !local_tracks.is_empty() {
                     return Ok(local_tracks);
                 }
@@ -137,26 +144,21 @@ impl YtMusicService {
             }
         };
 
-        let best_official_text_score = official_tracks
+        let mut broad_tracks = unfiltered_res.unwrap_or_default();
+
+        let best_text_score = official_tracks
             .iter()
+            .chain(broad_tracks.iter())
             .map(|t| text_relevance_score(clean_q, t))
             .fold(0.0_f32, f32::max);
 
-        // Layer 3: Auto-fallback to unfiltered/video results if user chose "Semua"
-        // OR if official results are sparse (< 5) or poor text match (< 55.0).
-        let need_broad = include_all || official_tracks.len() < 5 || best_official_text_score < 55.0;
-        let mut broad_tracks = Vec::new();
-        if need_broad {
-            if let Ok(unfiltered) = self.search_innertube_raw(clean_q, None, "YouTube").await {
-                broad_tracks.extend(unfiltered);
-            }
-            if broad_tracks.len() < 5 {
-                if let Ok(vids) = self
-                    .search_innertube_raw(clean_q, Some(FILTER_VIDEOS), "Video")
-                    .await
-                {
-                    broad_tracks.extend(vids);
-                }
+        // Layer 3b: Video fallback only if results are still sparse or weak text match
+        if (official_tracks.len() + broad_tracks.len()) < 6 || best_text_score < 55.0 {
+            if let Ok(vids) = self
+                .search_innertube_raw(clean_q, Some(FILTER_VIDEOS), "Video")
+                .await
+            {
+                broad_tracks.extend(vids);
             }
         }
 
