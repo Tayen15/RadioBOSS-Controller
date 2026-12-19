@@ -348,7 +348,7 @@
       document.getElementById('previewSeek').value = 0;
       document.getElementById('previewToggleBtn').textContent = '❚❚';
       document.getElementById('previewDock').classList.remove('hidden');
-      previewEl.src = '/api/stream/' + encodeURIComponent(t.video_id) + '.mp3';
+      previewEl.src = '/api/stream/' + encodeURIComponent(t.video_id) + '.mp3?preview=1';
       previewEl.play().catch(() => {});
       renderSearchTracks();
     }

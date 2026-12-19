@@ -778,16 +778,23 @@ async fn handle_command(
                 return;
             }
 
-            // 2. Otherwise stream audio via localhost Axum relay
+            // 2. Otherwise stream audio via localhost Axum relay (?preview=1 for fast 128k transcode)
             let port = if cfg.server_port == 0 { 8000 } else { cfg.server_port };
-            let relay_url = format!("http://127.0.0.1:{port}/api/stream/{vid}.mp3");
-            match reqwest::get(&relay_url).await {
+            let relay_url = format!("http://127.0.0.1:{port}/api/stream/{vid}.mp3?preview=1");
+            let preview_client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(45))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new());
+            match preview_client.get(&relay_url).send().await {
                 Ok(resp) if resp.status().is_success() => match resp.bytes().await {
-                    Ok(bytes) => {
+                    Ok(bytes) if !bytes.is_empty() => {
                         services
                             .audio
                             .play_bytes(&vid, &label, bytes.to_vec(), fallback_dur);
                     }
+                    Ok(_) => services
+                        .audio
+                        .set_error("Stream audio kosong (gagal dekode)".to_string()),
                     Err(e) => services.audio.set_error(format!("Stream error: {e}")),
                 },
                 Ok(resp) => {

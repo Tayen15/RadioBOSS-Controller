@@ -1,7 +1,11 @@
 use std::collections::HashMap;
+use std::io::Cursor;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -12,6 +16,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::fs::File;
+use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::io::ReaderStream;
@@ -372,12 +377,46 @@ async fn mobile_cue_handler(
     Json(res).into_response()
 }
 
+struct PrefixedReader<R> {
+    prefix: Option<Cursor<Vec<u8>>>,
+    inner: R,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for PrefixedReader<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if let Some(ref mut cur) = self.prefix {
+            let pos = cur.position() as usize;
+            let slice = &cur.get_ref()[pos..];
+            if !slice.is_empty() {
+                let to_copy = slice.len().min(buf.remaining());
+                buf.put_slice(&slice[..to_copy]);
+                cur.set_position((pos + to_copy) as u64);
+                if cur.position() as usize >= cur.get_ref().len() {
+                    self.prefix = None;
+                }
+                return Poll::Ready(Ok(()));
+            }
+            self.prefix = None;
+        }
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
 async fn stream_mp3_handler(
     State(state): State<Arc<StreamServerState>>,
     AxumPath(video_id_param): AxumPath<String>,
+    Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     let clean_id = video_id_param.trim_end_matches(".mp3").trim().to_string();
     let cfg = state.settings.get_config();
+    let is_preview = matches!(
+        params.get("preview").map(|s| s.as_str()),
+        Some("1" | "true" | "yes")
+    );
 
     // 1. Serve directly from disk cache if already transcoded
     if let Some(cached_path) = state.cache.get_cached_file_by_id(&cfg, &clean_id) {
@@ -395,13 +434,57 @@ async fn stream_mp3_handler(
         }
     }
 
-    // 2. Real-time FFmpeg pipe transcode from resolved YouTube stream URL
-    let Some(stream_url) = state.ytdlp.get_live_stream_url(&clean_id).await else {
-        return (StatusCode::NOT_FOUND, "Stream audio tidak ditemukan").into_response();
+    // 2. Real-time piped transcode: yt-dlp (-o -) -> ffmpeg (-i pipe:0 -> pipe:1)
+    // Piping yt-dlp directly avoids 403 Forbidden from googlevideo when ffmpeg lacks YouTube client headers.
+    let ytdlp_bin = YtDlpService::find_ytdlp_binary();
+    let target_url = YtDlpService::sanitize_youtube_url(&clean_id);
+    let cookie = YtDlpService::find_optional_cookiefile();
+
+    let mut yt_cmd = Command::new(&ytdlp_bin);
+    #[cfg(target_os = "windows")]
+    yt_cmd.creation_flags(CREATE_NO_WINDOW);
+    yt_cmd
+        .args([
+            "-f",
+            "bestaudio[ext=m4a]/bestaudio[acodec=aac]/bestaudio/best",
+            "--no-warnings",
+            "--no-playlist",
+            "--no-check-certificates",
+            "-o",
+            "-",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    if let Some(ref cpath) = cookie {
+        yt_cmd.args(["--cookies", cpath]);
+    }
+    yt_cmd.arg(&target_url);
+
+    let mut yt_child = match yt_cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("yt-dlp error: {e}"),
+            )
+                .into_response();
+        }
+    };
+
+    let Some(yt_stdout) = yt_child.stdout.take() else {
+        let _ = yt_child.kill().await;
+        return (StatusCode::INTERNAL_SERVER_ERROR, "yt-dlp pipe error").into_response();
+    };
+    let Ok(ff_stdin): Result<Stdio, _> = yt_stdout.try_into() else {
+        let _ = yt_child.kill().await;
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Pipe conversion error").into_response();
     };
 
     let ffmpeg_bin = CacheService::find_ffmpeg_binary();
-    let bitrate = if cfg.audio_quality.ends_with('k') {
+    let bitrate = if is_preview {
+        "128k".to_string()
+    } else if cfg.audio_quality.ends_with('k') {
         cfg.audio_quality.clone()
     } else if cfg.audio_quality.is_empty() {
         "320k".to_string()
@@ -409,50 +492,76 @@ async fn stream_mp3_handler(
         format!("{}k", cfg.audio_quality)
     };
 
-    let mut cmd = Command::new(&ffmpeg_bin);
+    let mut ff_cmd = Command::new(&ffmpeg_bin);
     #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    ff_cmd.creation_flags(CREATE_NO_WINDOW);
 
-    cmd.args([
-        "-reconnect",
-        "1",
-        "-reconnect_streamed",
-        "1",
-        "-reconnect_delay_max",
-        "5",
-        "-i",
-        &stream_url,
-        "-vn",
-        "-c:a",
-        "libmp3lame",
-        "-b:a",
-        &bitrate,
-        "-f",
-        "mp3",
-        "pipe:1",
-    ])
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null())
-    .kill_on_drop(true);
+    ff_cmd
+        .args([
+            "-i",
+            "pipe:0",
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            &bitrate,
+            "-f",
+            "mp3",
+            "pipe:1",
+        ])
+        .stdin(ff_stdin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
 
-    match cmd.spawn() {
-        Ok(mut child) => {
-            if let Some(stdout) = child.stdout.take() {
-                // Keep child alive until stream finishes by spawning waiter
-                tokio::spawn(async move {
-                    let _ = child.wait().await;
-                });
-                let stream = ReaderStream::new(stdout);
-                let mut headers = HeaderMap::new();
-                headers.insert(header::CONTENT_TYPE, "audio/mpeg".parse().unwrap());
-                return (StatusCode::OK, headers, Body::from_stream(stream)).into_response();
-            }
-            (StatusCode::INTERNAL_SERVER_ERROR, "FFmpeg pipe error").into_response()
+    let mut ff_child = match ff_cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = yt_child.kill().await;
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("FFmpeg error: {e}"),
+            )
+                .into_response();
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("FFmpeg error: {e}"),
-        )
-            .into_response(),
-    }
+    };
+
+    let Some(mut ff_stdout) = ff_child.stdout.take() else {
+        let _ = ff_child.kill().await;
+        let _ = yt_child.kill().await;
+        return (StatusCode::INTERNAL_SERVER_ERROR, "FFmpeg pipe error").into_response();
+    };
+
+    // Wait for first audio bytes before sending 200 OK so failures return a real HTTP error
+    let mut first_buf = vec![0u8; 8192];
+    let first_read = tokio::time::timeout(Duration::from_secs(25), ff_stdout.read(&mut first_buf)).await;
+    let n = match first_read {
+        Ok(Ok(n)) if n > 0 => n,
+        _ => {
+            let _ = ff_child.kill().await;
+            let _ = yt_child.kill().await;
+            return (
+                StatusCode::BAD_GATEWAY,
+                "Gagal memuat stream audio dari sumber",
+            )
+                .into_response();
+        }
+    };
+    first_buf.truncate(n);
+
+    // Keep child processes alive until FFmpeg finishes, then clean up yt-dlp
+    tokio::spawn(async move {
+        let _ = ff_child.wait().await;
+        let _ = yt_child.kill().await;
+        let _ = yt_child.wait().await;
+    });
+
+    let prefixed = PrefixedReader {
+        prefix: Some(Cursor::new(first_buf)),
+        inner: ff_stdout,
+    };
+    let stream = ReaderStream::new(prefixed);
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, "audio/mpeg".parse().unwrap());
+    (StatusCode::OK, headers, Body::from_stream(stream)).into_response()
 }
