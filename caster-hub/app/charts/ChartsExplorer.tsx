@@ -104,7 +104,6 @@ export function ChartsExplorer({
                     src={track.thumbnail_url}
                     alt={`${track.artist} - ${track.title}`}
                     fill
-                    className="group-hover:scale-105 transition-transform duration-300"
                   />
 
                   {/* Subtle bottom gradient for legibility */}

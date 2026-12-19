@@ -214,19 +214,13 @@ export default async function HomePage() {
           />
 
           {/* Centered Editorial Header */}
-          <div className="relative text-center max-w-xl mx-auto space-y-2.5 mb-7 sm:mb-9">
+          <div className="relative text-center max-w-xl mx-auto space-y-2 mb-7 sm:mb-9">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
               CasterHub Top Hits
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
               Deretan lagu paling sering diputar di seluruh stasiun radio jaringan CastDeck minggu ini.
             </p>
-            <div className="pt-1 flex justify-center">
-              <span className="inline-flex items-center gap-2 text-[11px] font-mono text-amberSignal bg-amberSignal/10 border border-amberSignal/25 px-3 py-1 rounded-full">
-                <span className="h-1.5 w-1.5 rounded-full bg-amberSignal" />
-                Top 15 Pilihan Siaran · Diperbarui Real-Time
-              </span>
-            </div>
           </div>
 
           {/* 3-Column Visual Track Cards */}
@@ -256,7 +250,7 @@ export default async function HomePage() {
                         src={t.thumbnail_url}
                         alt={t.title}
                         size={48}
-                        className="h-12 w-12 group-hover:scale-105 transition-transform duration-300"
+                        className="h-12 w-12"
                       />
                     </div>
 
@@ -306,24 +300,6 @@ export default async function HomePage() {
               </svg>
             </Link>
           </div>
-        </section>
-
-        {/* 4. Compact CastDeck Desktop CTA Banner */}
-        <section className="rounded-2xl bg-slateDeck/70 border border-borderLine p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="text-sm font-bold text-white">
-              Menjalankan stasiun radio dengan RadioBOSS?
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Pasang CastDeck di komputer studio untuk pencarian lagu cepat, cache MP3 lokal, dan kontrol lewat HP.
-            </p>
-          </div>
-          <Link
-            href="/download"
-            className="inline-flex items-center justify-center gap-2 bg-amberSignal hover:bg-amberHover text-carbon font-bold text-xs px-4 py-2.5 rounded-xl transition-colors shrink-0"
-          >
-            <span>Lihat &amp; Unduh CastDeck</span>
-          </Link>
         </section>
       </main>
 

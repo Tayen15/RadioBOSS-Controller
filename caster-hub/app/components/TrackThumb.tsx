@@ -44,6 +44,13 @@ export function TrackThumb({
     );
   }
 
+  // YouTube hqdefault.jpg is 4:3 with 45px black letterbox bars & centered 1:1 art;
+  // zoom 1.38x crops the black bars and side pillars for a true full-bleed 1:1 cover.
+  const isYtThumb = src.includes("i.ytimg.com");
+  const cropClass = isYtThumb
+    ? "scale-[1.38] group-hover:scale-[1.45]"
+    : "group-hover:scale-105";
+
   if (fill) {
     return (
       <Image
@@ -52,7 +59,7 @@ export function TrackThumb({
         fill
         unoptimized
         sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 20vw"
-        className={`object-cover ${className}`}
+        className={`object-cover transition-transform duration-300 ${cropClass} ${className}`}
         onError={() => setFailed(true)}
       />
     );
@@ -65,7 +72,7 @@ export function TrackThumb({
       width={size}
       height={size}
       unoptimized
-      className={`object-cover ${className}`}
+      className={`object-cover transition-transform duration-300 ${cropClass} ${className}`}
       onError={() => setFailed(true)}
     />
   );
