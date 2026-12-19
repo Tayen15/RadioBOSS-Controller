@@ -17,8 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CasterHub - Global Radio Charts & Broadcast Network",
-  description: "Live broadcast intelligence, air-time stats, and crowd-sourced radio charts for radio casters.",
+  title: "CasterHub by CastDeck — Jaringan Siaran & Tangga Lagu Radio",
+  description:
+    "Pantau tangga lagu radio global, direktori stasiun aktif, statistik jam siar, dan unduh CastDeck untuk RadioBOSS.",
 };
 
 export default function RootLayout({

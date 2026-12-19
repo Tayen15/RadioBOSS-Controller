@@ -73,6 +73,7 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
                                 (SettingsTab::Broadcast, "Format & Audio"),
                                 (SettingsTab::Storage, "Penyimpanan & Disk"),
                                 (SettingsTab::CasterHub, "CasterHub Cloud"),
+                                (SettingsTab::MobileRemote, "Mobile Remote"),
                                 (SettingsTab::System, "Sistem & Info"),
                             ];
 
@@ -106,6 +107,7 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
                                 SettingsTab::Broadcast => "Format & Audio",
                                 SettingsTab::Storage => "Penyimpanan & Disk",
                                 SettingsTab::CasterHub => "CasterHub Cloud",
+                                SettingsTab::MobileRemote => "Mobile Remote",
                                 SettingsTab::System => "Sistem & Info",
                             };
                             ui.allocate_ui_with_layout(
@@ -138,6 +140,9 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
                                         SettingsTab::Storage => render_storage_tab(ui, app),
                                         SettingsTab::CasterHub => {
                                             render_casterhub_tab(ctx, ui, app)
+                                        }
+                                        SettingsTab::MobileRemote => {
+                                            render_mobile_remote_tab(ui, app)
                                         }
                                         SettingsTab::System => render_system_tab(ui, app),
                                     }
@@ -283,6 +288,16 @@ fn sidebar_tab_button(
                 [icon_c - egui::vec2(0.0, 5.0), icon_c + egui::vec2(0.0, 5.0)],
                 stroke,
             );
+        }
+        SettingsTab::MobileRemote => {
+            let phone_r = egui::Rect::from_center_size(icon_c, egui::vec2(8.0, 12.5));
+            p.rect_stroke(
+                phone_r,
+                CornerRadius::same(2),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            p.circle_filled(icon_c + egui::vec2(0.0, 3.8), 1.0, col);
         }
         SettingsTab::System => {
             p.circle_stroke(icon_c, 5.5, stroke);
@@ -981,4 +996,150 @@ fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
             });
         });
     });
+}
+
+fn render_mobile_remote_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
+    let clients = app.mobile_hub.connected_count();
+    let port = if app.draft_config.server_port == 0 {
+        8000
+    } else {
+        app.draft_config.server_port
+    };
+    let pin = app.draft_config.mobile_access_pin.trim().to_string();
+    let mobile_url = if pin.is_empty() {
+        format!("http://{}:{}/mobile", app.lan_ip, port)
+    } else {
+        format!("http://{}:{}/mobile?token={}", app.lan_ip, port, pin)
+    };
+
+    section_label(ui, "Pendamping Seluler (Wi-Fi LAN)");
+    setting_group_frame().show(ui, |ui| {
+        toggle_row(
+            ui,
+            "Aktifkan Mobile Companion WebApp",
+            "Akses CastDeck dari browser HP di jaringan Wi-Fi studio yang sama",
+            &mut app.draft_config.enable_mobile_companion,
+        );
+        ui.add_space(6.0);
+        ui.separator();
+        ui.add_space(6.0);
+        toggle_row(
+            ui,
+            "Izinkan Kontrol Transport (Full Control)",
+            "Nonaktifkan untuk Mode Produser (hanya cari, tambah antrean & baca cue)",
+            &mut app.draft_config.mobile_allow_transport,
+        );
+    });
+
+    ui.add_space(10.0);
+    section_label(ui, "Pairing & Keamanan PIN");
+    setting_group_frame().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(semibold_text("PIN Akses (6 digit)", 12.0, TEXT_PRIMARY));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if clients > 0 {
+                    status_pill(
+                        ui,
+                        &format!("{clients} Perangkat Terhubung"),
+                        STATUS_SUCCESS,
+                    );
+                } else if app.draft_config.enable_mobile_companion {
+                    status_pill(ui, "Menunggu Koneksi HP", AMBER_PRIMARY);
+                } else {
+                    status_pill(ui, "Nonaktif", TEXT_MUTED);
+                }
+            });
+        });
+        ui.add_space(6.0);
+
+        ui.horizontal(|ui| {
+            ui.add_sized(
+                [140.0, 28.0],
+                egui::TextEdit::singleline(&mut app.draft_config.mobile_access_pin)
+                    .char_limit(12),
+            );
+            if slate_button(ui, "Acak PIN Baru").clicked() {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.subsec_nanos() as u64 ^ d.as_secs())
+                    .unwrap_or(246810);
+                let new_pin = 100_000 + (nanos % 900_000);
+                app.draft_config.mobile_access_pin = new_pin.to_string();
+            }
+        });
+
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(10.0);
+
+        if app.draft_config.enable_mobile_companion {
+            ui.horizontal_top(|ui| {
+                // Crisp vector-painted QR Code
+                render_qr_code(ui, &mobile_url, 148.0);
+                ui.add_space(14.0);
+                ui.vertical(|ui| {
+                    ui.label(semibold_text("Scan QR dari Kamera HP", 12.5, TEXT_PRIMARY));
+                    ui.add_space(3.0);
+                    ui.label(semibold_text(
+                        "Pastikan HP berada di jaringan Wi-Fi yang sama dengan komputer studio. URL di bawah otomatis memasukkan PIN.",
+                        11.0,
+                        TEXT_SECONDARY,
+                    ));
+                    ui.add_space(8.0);
+                    Frame::NONE
+                        .fill(Color32::from_rgb(12, 12, 16))
+                        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 38, 46)))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, 6))
+                        .show(ui, |ui| {
+                            ui.label(mono_text(&mobile_url, 10.5, SIGNAL_CYAN));
+                        });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        copy_feedback_button(
+                            ui,
+                            "Salin URL Pairing",
+                            &mobile_url,
+                            "mobile_url_copy",
+                        );
+                        if slate_button(ui, "Buka di Browser").clicked() {
+                            system_service::open_in_system(&mobile_url);
+                        }
+                    });
+                });
+            });
+        } else {
+            ui.label(semibold_text(
+                "Aktifkan Mobile Companion di atas untuk menampilkan QR Code pairing dan tautan LAN.",
+                11.5,
+                TEXT_SECONDARY,
+            ));
+        }
+    });
+}
+
+fn render_qr_code(ui: &mut egui::Ui, data: &str, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(8), Color32::WHITE);
+
+    if let Ok(code) = qrcode::QrCode::new(data.as_bytes()) {
+        let modules = code.width();
+        let quiet = 2usize;
+        let total = (modules + quiet * 2) as f32;
+        let cell = size / total;
+        for y in 0..modules {
+            for x in 0..modules {
+                if code[(x, y)] == qrcode::Color::Dark {
+                    let rx = rect.left() + (x + quiet) as f32 * cell;
+                    let ry = rect.top() + (y + quiet) as f32 * cell;
+                    let mrect = egui::Rect::from_min_size(
+                        egui::pos2(rx, ry),
+                        egui::vec2(cell + 0.35, cell + 0.35),
+                    );
+                    painter.rect_filled(mrect, CornerRadius::ZERO, Color32::from_rgb(12, 12, 16));
+                }
+            }
+        }
+    }
 }

@@ -15,6 +15,7 @@ use crate::models::track::{HistoryItem, TrackItem};
 use crate::services::audio_player::AudioPlayerService;
 use crate::services::cache_service::CacheService;
 use crate::services::db_service::DatabaseService;
+use crate::services::mobile_hub::MobileHub;
 use crate::services::radioboss_service::RadioBossService;
 use crate::services::settings_service::SettingsService;
 use crate::services::system_service;
@@ -35,6 +36,7 @@ pub struct BackendContext {
     pub telemetry: TelemetryService,
     pub update: UpdateService,
     pub audio: AudioPlayerService,
+    pub mobile_hub: MobileHub,
 }
 
 pub fn spawn_backend_workers(
@@ -159,10 +161,17 @@ pub fn spawn_backend_workers(
                             });
                         }
 
+                        services.mobile_hub.update_status(
+                            true,
+                            status.now_playing.clone(),
+                            &cfg.target_playlist_tab,
+                            cfg.mobile_allow_transport,
+                        );
                         emit_poll(AppEvent::StatusUpdated { status });
 
                         if let Ok(pl) = services.radioboss.get_playlist(&cfg, 50).await {
                             *playlist_cache.lock().unwrap() = pl.clone();
+                            services.mobile_hub.update_playlist(pl.clone());
                             emit_poll(AppEvent::PlaylistUpdated { tracks: pl });
                         }
                     } else {
@@ -175,6 +184,12 @@ pub fn spawn_backend_workers(
                                     let _ = tel.sync_outbox_to_casterhub().await;
                                 });
                             }
+                            services.mobile_hub.update_status(
+                                false,
+                                None,
+                                &cfg.target_playlist_tab,
+                                cfg.mobile_allow_transport,
+                            );
                             emit_poll(AppEvent::StatusUpdated { status });
                         }
                     }
@@ -362,12 +377,16 @@ async fn handle_command(
             }
         }
 
-        AppCommand::SearchSongs(query) => {
+        AppCommand::SearchSongs { query } => {
             emit(AppEvent::LoadingState {
                 key: "search",
                 active: true,
             });
-            match services.ytmusic.search_songs(&query, 15).await {
+            match services
+                .ytmusic
+                .search_songs_smart(&query, 15, &services.db)
+                .await
+            {
                 Ok(results) => {
                     for t in &results {
                         services.ytdlp.store_track_meta(t);
@@ -385,6 +404,10 @@ async fn handle_command(
                 key: "search",
                 active: false,
             });
+        }
+
+        AppCommand::RecordSearchSelection { query, video_id } => {
+            services.db.record_search_affinity(&query, &video_id);
         }
 
         AppCommand::ResolveUrl(url) => {
@@ -755,16 +778,23 @@ async fn handle_command(
                 return;
             }
 
-            // 2. Otherwise stream audio via localhost Axum relay
+            // 2. Otherwise stream audio via localhost Axum relay (?preview=1 for fast 128k transcode)
             let port = if cfg.server_port == 0 { 8000 } else { cfg.server_port };
-            let relay_url = format!("http://127.0.0.1:{port}/api/stream/{vid}.mp3");
-            match reqwest::get(&relay_url).await {
+            let relay_url = format!("http://127.0.0.1:{port}/api/stream/{vid}.mp3?preview=1");
+            let preview_client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(45))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new());
+            match preview_client.get(&relay_url).send().await {
                 Ok(resp) if resp.status().is_success() => match resp.bytes().await {
-                    Ok(bytes) => {
+                    Ok(bytes) if !bytes.is_empty() => {
                         services
                             .audio
                             .play_bytes(&vid, &label, bytes.to_vec(), fallback_dur);
                     }
+                    Ok(_) => services
+                        .audio
+                        .set_error("Stream audio kosong (gagal dekode)".to_string()),
                     Err(e) => services.audio.set_error(format!("Stream error: {e}")),
                 },
                 Ok(resp) => {
@@ -819,6 +849,9 @@ async fn handle_command(
                 emit(AppEvent::StatusUpdated { status: st });
                 let cstats = services.cache.get_cache_stats(&saved);
                 let clist = services.db.get_all_cached_tracks(200);
+                services
+                    .mobile_hub
+                    .update_permissions(saved.mobile_allow_transport);
                 emit(AppEvent::CacheStatsUpdated {
                     stats: cstats,
                     cached_tracks: clist,

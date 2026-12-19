@@ -58,7 +58,8 @@ pub fn render_discovery_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     if q.starts_with("http://") || q.starts_with("https://") {
                         app.send_cmd(AppCommand::ResolveUrl(q));
                     } else {
-                        app.send_cmd(AppCommand::SearchSongs(q));
+                        app.last_search_query = q.clone();
+                        app.send_cmd(AppCommand::SearchSongs { query: q });
                     }
                 }
             }
@@ -247,6 +248,12 @@ pub fn render_tracklist_row(
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
     {
+        if !app.last_search_query.is_empty() {
+            app.send_cmd(AppCommand::RecordSearchSelection {
+                query: app.last_search_query.clone(),
+                video_id: track.video_id.clone(),
+            });
+        }
         app.select_track(track.clone());
     }
 }

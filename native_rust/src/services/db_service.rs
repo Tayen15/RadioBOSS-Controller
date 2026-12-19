@@ -236,6 +236,16 @@ impl DatabaseService {
                 is_crowd_cleaned INTEGER DEFAULT 0,
                 cached_at REAL NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS search_affinity (
+                query_norm TEXT NOT NULL,
+                video_id TEXT NOT NULL,
+                select_count INTEGER DEFAULT 1,
+                last_selected_at REAL NOT NULL,
+                PRIMARY KEY (query_norm, video_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_search_affinity_query
+            ON search_affinity (query_norm, select_count DESC);
             ",
         )?;
         // Backward-compatible migrations for legacy DBs created by older versions
@@ -943,6 +953,142 @@ impl DatabaseService {
             let _ = tx.commit();
         }
     }
+    pub fn record_search_affinity(&self, query: &str, video_id: &str) {
+        let q = normalize_search_query(query);
+        let vid = video_id.trim();
+        if q.len() < 2 || vid.is_empty() {
+            return;
+        }
+        let now = now_unix_f64();
+        let guard = self.inner.lock().unwrap();
+        let _ = guard.conn.execute(
+            "INSERT INTO search_affinity (query_norm, video_id, select_count, last_selected_at)
+             VALUES (?1, ?2, 1, ?3)
+             ON CONFLICT(query_norm, video_id) DO UPDATE SET
+                 select_count = search_affinity.select_count + 1,
+                 last_selected_at = excluded.last_selected_at",
+            params![q, vid, now],
+        );
+    }
+
+    pub fn get_search_affinity_map(&self, query: &str) -> std::collections::HashMap<String, u64> {
+        let q = normalize_search_query(query);
+        let mut out = std::collections::HashMap::new();
+        if q.len() < 2 {
+            return out;
+        }
+        let like_prefix = format!("{q}%");
+        let guard = self.inner.lock().unwrap();
+        let Ok(mut stmt) = guard.conn.prepare(
+            "SELECT video_id, SUM(select_count) FROM search_affinity
+             WHERE query_norm = ?1 OR query_norm LIKE ?2
+             GROUP BY video_id",
+        ) else {
+            return out;
+        };
+        if let Ok(rows) = stmt.query_map(params![q, like_prefix], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        }) {
+            for (vid, cnt) in rows.flatten() {
+                out.insert(vid, cnt);
+            }
+        }
+        out
+    }
+
+    pub fn get_studio_artist_weights(&self) -> std::collections::HashMap<String, u64> {
+        let mut out = std::collections::HashMap::new();
+        let guard = self.inner.lock().unwrap();
+        let Ok(mut stmt) = guard.conn.prepare(
+            "SELECT LOWER(TRIM(artist)), SUM(play_count) FROM cached_tracks
+             WHERE artist IS NOT NULL AND TRIM(artist) != '' AND play_count > 0
+             GROUP BY LOWER(TRIM(artist))",
+        ) else {
+            return out;
+        };
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        }) {
+            for (artist, cnt) in rows.flatten() {
+                out.insert(artist, cnt);
+            }
+        }
+        out
+    }
+
+    pub fn get_track_play_counts(&self) -> std::collections::HashMap<String, (u64, bool)> {
+        let mut out = std::collections::HashMap::new();
+        let guard = self.inner.lock().unwrap();
+        let Ok(mut stmt) = guard.conn.prepare(
+            "SELECT video_id, play_count, is_cached FROM cached_tracks",
+        ) else {
+            return out;
+        };
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?.max(0) as u64,
+                r.get::<_, i32>(2)? != 0,
+            ))
+        }) {
+            for (vid, cnt, cached) in rows.flatten() {
+                out.insert(vid, (cnt, cached));
+            }
+        }
+        out
+    }
+
+    pub fn search_local_tracks(&self, query: &str, limit: usize) -> Vec<TrackItem> {
+        let q = normalize_search_query(query);
+        if q.len() < 2 {
+            return Vec::new();
+        }
+        let tokens: Vec<String> = q
+            .split_whitespace()
+            .filter(|t| t.len() >= 2)
+            .map(|t| t.to_string())
+            .collect();
+        if tokens.is_empty() {
+            return Vec::new();
+        }
+        let first_like = format!("%{}%", tokens[0]);
+        let guard = self.inner.lock().unwrap();
+        let Ok(mut stmt) = guard.conn.prepare(
+            "SELECT video_id, title, artist, album, year, genre, file_path, thumbnail_url,
+                    duration_seconds, duration_formatted, file_size_bytes, play_count, last_played_at, is_cached
+             FROM cached_tracks
+             WHERE LOWER(title) LIKE ?1 OR LOWER(artist) LIKE ?1 OR LOWER(album) LIKE ?1
+             ORDER BY is_cached DESC, play_count DESC, last_played_at DESC
+             LIMIT 40",
+        ) else {
+            return Vec::new();
+        };
+        let mut matches = Vec::new();
+        if let Ok(rows) = stmt.query_map(params![first_like], |r| row_to_cached_track(r, None)) {
+            for item in rows.flatten() {
+                let hay = format!(
+                    "{} {} {}",
+                    item.title.to_lowercase(),
+                    item.artist.to_lowercase(),
+                    item.album.to_lowercase()
+                );
+                if tokens.iter().all(|tok| hay.contains(tok.as_str())) {
+                    matches.push(TrackItem::from(&item));
+                    if matches.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+        matches
+    }
+}
+
+pub fn normalize_search_query(q: &str) -> String {
+    q.to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn row_to_cached_track(

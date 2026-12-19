@@ -80,6 +80,9 @@ pub struct AppConfig {
     pub public_stream_url: String,
     pub enable_online_requests: bool,
     pub total_airtime_seconds: u64,
+    pub enable_mobile_companion: bool,
+    pub mobile_access_pin: String,
+    pub mobile_allow_transport: bool,
 }
 
 impl Default for AppConfig {
@@ -106,6 +109,9 @@ impl Default for AppConfig {
             public_stream_url: String::new(),
             enable_online_requests: true,
             total_airtime_seconds: 0,
+            enable_mobile_companion: false,
+            mobile_access_pin: "246810".to_string(),
+            mobile_allow_transport: true,
         }
     }
 }

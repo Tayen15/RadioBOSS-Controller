@@ -74,7 +74,7 @@ impl YtDlpService {
         bin_name.to_string()
     }
 
-    fn find_optional_cookiefile() -> Option<String> {
+    pub fn find_optional_cookiefile() -> Option<String> {
         let mut candidates = Vec::new();
         if let Some(appdata) = std::env::var_os("APPDATA") {
             candidates.push(PathBuf::from(appdata).join("RadioBOSSCaster").join("cookies.txt"));
