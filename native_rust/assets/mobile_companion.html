@@ -79,12 +79,19 @@
     nav button.active { color: var(--amber); background: rgba(245,158,11,.12); }
     .hidden { display: none !important; }
     #toast {
-      position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+      position: fixed; bottom: 138px; left: 50%; transform: translateX(-50%);
       background: var(--elev); border: 1px solid var(--amber); color: var(--text);
       padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
       opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50;
     }
     #toast.show { opacity: 1; }
+    #previewDock {
+      position: fixed; bottom: calc(56px + env(safe-area-inset-bottom)); left: 10px; right: 10px;
+      z-index: 29; background: rgba(24,24,30,0.97); backdrop-filter: blur(12px);
+      border: 1px solid rgba(245,158,11,0.45); border-radius: 12px;
+      padding: 10px 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+    #previewSeek { width: 100%; accent-color: var(--amber); margin-top: 6px; height: 4px; }
     .cue-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 8px; line-height: 1.55; font-size: 13.5px; white-space: pre-wrap; }
   </style>
 </head>
@@ -140,7 +147,6 @@
         </div>
       </div>
       <div id="searchResults"></div>
-      <audio id="previewAudio" controls class="hidden" style="width:100%;margin-top:8px;"></audio>
     </section>
 
     <!-- Tab 3: Queue & Sets -->
@@ -159,13 +165,32 @@
     <section id="tabCue" class="hidden">
       <div class="card">
         <div class="between">
-          <span class="title" style="font-size:14px;">Lembar Cue Penyiar</span>
-          <button class="btn sm amber" onclick="loadCurrentCue()">Muat Lagu On-Air</button>
+          <div>
+            <span class="title" style="font-size:14px;">Lembar Cue Penyiar</span>
+            <div id="cueTrackLabel" class="sub" style="margin-top:2px;">Naskah intro/outro &amp; lirik lagu aktif</div>
+          </div>
+          <button class="btn sm amber" onclick="loadCurrentCue(true)">Muat Ulang</button>
         </div>
-        <div id="cueContent"><p class="sub" style="margin-top:8px;">Tekan tombol di atas atau pilih lagu dari pencarian untuk melihat naskah intro, outro, dan lirik.</p></div>
+        <div id="cueContent"><p class="sub" style="margin-top:10px;">Memuat naskah lagu aktif...</p></div>
       </div>
     </section>
   </main>
+
+  <!-- Floating Mini Audio Preview Dock (always reachable above bottom nav) -->
+  <div id="previewDock" class="hidden">
+    <div class="between">
+      <div class="track-info" style="margin-right:10px;">
+        <div id="previewTitle" class="track-title">Memuat pratinjau...</div>
+        <div id="previewTime" class="track-sub">00:00 / 00:00</div>
+      </div>
+      <div class="row">
+        <button id="previewToggleBtn" class="btn sm amber" onclick="togglePreviewPause()">❚❚</button>
+        <button class="btn sm danger" onclick="stopPreview()">■ Stop</button>
+      </div>
+    </div>
+    <input id="previewSeek" type="range" min="0" max="100" value="0" oninput="seekPreview(this.value)" />
+    <audio id="previewAudio" preload="none"></audio>
+  </div>
 
   <nav id="bottomNav" class="hidden">
     <button class="active" onclick="switchTab('tabOnAir', this)">On-Air</button>
@@ -182,6 +207,8 @@
     let currentState = null;
     let ws = null;
     let currentTab = 'tabOnAir';
+    let previewVideoId = null;
+    let lastCueKey = '';
 
     function toast(msg) {
       const el = document.getElementById('toast');
@@ -206,6 +233,7 @@
       document.querySelectorAll('#bottomNav button').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
       if (id === 'tabSets') loadSets();
+      if (id === 'tabCue') loadCurrentCue(false);
     }
 
     function parseSec(s) {
@@ -269,27 +297,93 @@
       if (!r.ok) { box.innerHTML = '<div class="card"><p class="sub">Gagal mencari.</p></div>'; return; }
       const tracks = await r.json();
       window._lastTracks = tracks;
-      box.innerHTML = tracks.map((t, i) => `
+      renderSearchTracks();
+    }
+
+    function renderSearchTracks() {
+      const box = document.getElementById('searchResults');
+      const tracks = window._lastTracks || [];
+      box.innerHTML = tracks.map((t, i) => {
+        const isPrev = previewVideoId && previewVideoId === t.video_id;
+        return `
         <div class="track">
           <div class="track-info">
             <div class="track-title">${esc(t.title)}</div>
             <div class="track-sub">${esc((t.artists||[]).join(', '))} • ${esc(t.duration_formatted || '00:00')}</div>
           </div>
           <div class="row">
-            <button class="btn sm" onclick="previewTrack(${i})">▶</button>
+            <button class="btn sm ${isPrev ? 'amber' : ''}" onclick="previewTrack(${i})" title="${isPrev ? 'Stop Pratinjau' : 'Pratinjau'}">${isPrev ? '■' : '▶'}</button>
+            <button class="btn sm" onclick="openTrackCue(${i})" title="Cue & Lirik">Cue</button>
             <button class="btn sm amber" onclick="queueTrack(${i}, -2)">Next</button>
             <button class="btn sm" onclick="queueTrack(${i}, -1)">+Antre</button>
           </div>
         </div>
-      `).join('') || '<div class="card"><p class="sub">Lagu tidak ditemukan.</p></div>';
+      `;
+      }).join('') || '<div class="card"><p class="sub">Lagu tidak ditemukan.</p></div>';
     }
+
+    function fmtSec(s) {
+      if (!isFinite(s) || s < 0) return '00:00';
+      const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+      return String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
+    }
+
+    const previewEl = document.getElementById('previewAudio');
+    previewEl.ontimeupdate = () => {
+      const d = previewEl.duration || 0, c = previewEl.currentTime || 0;
+      document.getElementById('previewTime').textContent = fmtSec(c) + ' / ' + (d ? fmtSec(d) : '--:--');
+      if (d > 0) document.getElementById('previewSeek').value = Math.round((c / d) * 100);
+    };
+    previewEl.onended = () => stopPreview();
 
     function previewTrack(i) {
       const t = (window._lastTracks || [])[i]; if (!t) return;
-      const au = document.getElementById('previewAudio');
-      au.src = '/api/stream/' + encodeURIComponent(t.video_id) + '.mp3';
-      au.classList.remove('hidden');
-      au.play().catch(() => {});
+      if (previewVideoId === t.video_id) {
+        stopPreview();
+        return;
+      }
+      previewVideoId = t.video_id;
+      document.getElementById('previewTitle').textContent = (t.artists||[]).join(', ') + ' — ' + t.title;
+      document.getElementById('previewTime').textContent = 'Memuat audio...';
+      document.getElementById('previewSeek').value = 0;
+      document.getElementById('previewToggleBtn').textContent = '❚❚';
+      document.getElementById('previewDock').classList.remove('hidden');
+      previewEl.src = '/api/stream/' + encodeURIComponent(t.video_id) + '.mp3';
+      previewEl.play().catch(() => {});
+      renderSearchTracks();
+    }
+
+    function togglePreviewPause() {
+      if (!previewVideoId) return;
+      if (previewEl.paused) {
+        previewEl.play().catch(() => {});
+        document.getElementById('previewToggleBtn').textContent = '❚❚';
+      } else {
+        previewEl.pause();
+        document.getElementById('previewToggleBtn').textContent = '▶';
+      }
+    }
+
+    function seekPreview(pct) {
+      if (previewEl.duration > 0) {
+        previewEl.currentTime = (Number(pct) / 100) * previewEl.duration;
+      }
+    }
+
+    function stopPreview() {
+      previewEl.pause();
+      previewEl.removeAttribute('src');
+      previewEl.load();
+      previewVideoId = null;
+      document.getElementById('previewDock').classList.add('hidden');
+      renderSearchTracks();
+    }
+
+    function openTrackCue(i) {
+      const t = (window._lastTracks || [])[i]; if (!t) return;
+      const cueBtn = document.querySelectorAll('#bottomNav button')[3];
+      switchTab('tabCue', cueBtn);
+      fetchCueFor((t.artists||[]).join(', ') + ' - ' + t.title, t.video_id);
     }
 
     async function queueTrack(i, pos) {
@@ -315,32 +409,53 @@
       if (!r.ok) return;
       const items = await r.json();
       window._lastTracks = items.map(it => ({
-        video_id: it.video_id, title: it.title, artists: [it.artist],
+        video_id: it.video_id, title: it.title,
+        artists: Array.isArray(it.artists) ? it.artists : (it.artist ? [it.artist] : []),
         album: it.album || null, duration_seconds: it.duration_seconds,
         duration_formatted: it.duration_formatted, thumbnail_url: it.thumbnail_url || null,
         url: 'https://music.youtube.com/watch?v=' + it.video_id, year: null, genre: null
       }));
       document.getElementById('setItems').innerHTML = items.map((it, i) => `
         <div class="track">
-          <div class="track-info"><div class="track-title">${esc(it.title)}</div><div class="track-sub">${esc(it.artist)} • ${esc(it.duration_formatted)}</div></div>
+          <div class="track-info"><div class="track-title">${esc(it.title)}</div><div class="track-sub">${esc((it.artists||[it.artist]).filter(Boolean).join(', '))} • ${esc(it.duration_formatted)}</div></div>
           <button class="btn sm amber" onclick="queueTrack(${i}, -2)">Next</button>
         </div>
       `).join('');
     }
 
-    async function loadCurrentCue() {
-      const title = (currentState && currentState.now_playing && currentState.now_playing.title) || '';
-      if (!title) { toast('Tidak ada lagu aktif'); return; }
+    async function loadCurrentCue(force) {
+      const npTitle = (currentState && currentState.now_playing && currentState.now_playing.title) || '';
+      const firstQueue = (currentState && currentState.playlist && currentState.playlist[0] && currentState.playlist[0].display_title) || '';
+      const targetTitle = npTitle || firstQueue;
+      if (!targetTitle) {
+        document.getElementById('cueTrackLabel').textContent = 'Belum ada lagu aktif atau antrean';
+        document.getElementById('cueContent').innerHTML = '<p class="sub" style="margin-top:10px;">Putar lagu di RadioBOSS atau ketuk tombol <b>Cue</b> pada hasil pencarian lagu.</p>';
+        return;
+      }
+      if (!force && lastCueKey === targetTitle) return;
+      await fetchCueFor(targetTitle, '');
+    }
+
+    async function fetchCueFor(title, videoId) {
+      lastCueKey = title;
+      document.getElementById('cueTrackLabel').textContent = title;
       const box = document.getElementById('cueContent');
-      box.innerHTML = '<p class="sub" style="margin-top:8px;">Memuat naskah & lirik...</p>';
-      const r = await api('/api/mobile/cue?title=' + encodeURIComponent(title));
-      if (!r.ok) { box.innerHTML = '<p class="sub">Gagal memuat cue.</p>'; return; }
+      box.innerHTML = '<p class="sub" style="margin-top:10px;">Memuat naskah & lirik...</p>';
+      let url = '/api/mobile/cue?title=' + encodeURIComponent(title);
+      if (videoId) url += '&video_id=' + encodeURIComponent(videoId);
+      const r = await api(url);
+      if (!r.ok) { box.innerHTML = '<p class="sub" style="margin-top:10px;">Gagal memuat naskah cue.</p>'; return; }
       const d = await r.json();
       const tp = d.talking_points || {};
       box.innerHTML = `
-        <div class="cue-box"><strong>Intro:</strong>\n${esc(tp.intro_script || '-')}</div>
-        <div class="cue-box"><strong>Outro:</strong>\n${esc(tp.outro_script || '-')}</div>
-        <div class="cue-box"><strong>Lirik:</strong>\n${esc(d.lyrics || '-')}</div>
+        <div class="row" style="margin-top:10px;flex-wrap:wrap;">
+          ${tp.vibe_badge ? `<span class="pill amber">${esc(tp.vibe_badge)}</span>` : ''}
+          ${tp.intro_talk_window ? `<span class="pill">Intro ${esc(tp.intro_talk_window)}</span>` : ''}
+          ${tp.outro_talk_window ? `<span class="pill">Outro ${esc(tp.outro_talk_window)}</span>` : ''}
+        </div>
+        <div class="cue-box"><strong>Naskah Intro:</strong>\n${esc(tp.intro_script || '-')}</div>
+        <div class="cue-box"><strong>Naskah Outro:</strong>\n${esc(tp.outro_script || '-')}</div>
+        <div class="cue-box"><strong>Lirik (${esc(d.source || 'Studio')}):</strong>\n${esc(d.lyrics || 'Lirik tidak tersedia untuk lagu ini.')}</div>
       `;
     }
 

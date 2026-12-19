@@ -304,44 +304,65 @@ async fn mobile_cue_handler(
     if let Err(err) = check_mobile_auth(&state, &params) {
         return err.into_response();
     }
+    let raw_vid = params.get("video_id").cloned().unwrap_or_default();
     let raw_title = params.get("title").cloned().unwrap_or_default();
-    let trimmed = raw_title.trim();
-    if trimmed.is_empty() {
+    let trimmed = raw_title
+        .trim()
+        .trim_end_matches(".mp3")
+        .trim();
+
+    if trimmed.is_empty() && raw_vid.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, "Judul lagu kosong").into_response();
     }
 
-    // Try finding matching track via smart search to get video_id + metadata
-    let maybe_track = state
-        .ytmusic
-        .search_songs_smart(trimmed, 1, &state.db)
-        .await
-        .ok()
-        .and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) });
-
-    let (video_id, track_opt) = if let Some(t) = maybe_track {
-        (t.video_id.clone(), Some(t))
+    let (video_id, track_opt) = if !raw_vid.trim().is_empty() {
+        let vid = raw_vid.trim().to_string();
+        let track = state
+            .ytmusic
+            .search_songs_smart(trimmed, 1, &state.db)
+            .await
+            .ok()
+            .and_then(|mut v| v.drain(..).find(|t| t.video_id == vid));
+        (vid, track)
     } else {
-        let parts: Vec<&str> = trimmed.splitn(2, " - ").collect();
-        let (artist, title) = if parts.len() == 2 {
-            (parts[0].trim().to_string(), parts[1].trim().to_string())
+        // Try finding matching track via smart search to get video_id + metadata
+        let maybe_track = state
+            .ytmusic
+            .search_songs_smart(trimmed, 1, &state.db)
+            .await
+            .ok()
+            .and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) });
+
+        if let Some(t) = maybe_track {
+            (t.video_id.clone(), Some(t))
         } else {
-            ("Radio".to_string(), trimmed.to_string())
-        };
-        (
-            String::new(),
-            Some(TrackItem {
-                video_id: String::new(),
-                title,
-                artists: vec![artist],
-                album: None,
-                duration_seconds: None,
-                duration_formatted: Some("00:00".to_string()),
-                thumbnail_url: None,
-                url: String::new(),
-                year: None,
-                genre: None,
-            }),
-        )
+            let split_sep = if trimmed.contains(" – ") {
+                " – "
+            } else {
+                " - "
+            };
+            let parts: Vec<&str> = trimmed.splitn(2, split_sep).collect();
+            let (artist, title) = if parts.len() == 2 {
+                (parts[0].trim().to_string(), parts[1].trim().to_string())
+            } else {
+                ("Radio".to_string(), trimmed.to_string())
+            };
+            (
+                String::new(),
+                Some(TrackItem {
+                    video_id: String::new(),
+                    title,
+                    artists: vec![artist],
+                    album: None,
+                    duration_seconds: None,
+                    duration_formatted: Some("00:00".to_string()),
+                    thumbnail_url: None,
+                    url: String::new(),
+                    year: None,
+                    genre: None,
+                }),
+            )
+        }
     };
 
     let res = state
