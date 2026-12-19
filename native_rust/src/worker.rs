@@ -362,12 +362,16 @@ async fn handle_command(
             }
         }
 
-        AppCommand::SearchSongs(query) => {
+        AppCommand::SearchSongs { query, include_all } => {
             emit(AppEvent::LoadingState {
                 key: "search",
                 active: true,
             });
-            match services.ytmusic.search_songs(&query, 15).await {
+            match services
+                .ytmusic
+                .search_songs_smart(&query, 15, include_all, &services.db)
+                .await
+            {
                 Ok(results) => {
                     for t in &results {
                         services.ytdlp.store_track_meta(t);
@@ -385,6 +389,10 @@ async fn handle_command(
                 key: "search",
                 active: false,
             });
+        }
+
+        AppCommand::RecordSearchSelection { query, video_id } => {
+            services.db.record_search_affinity(&query, &video_id);
         }
 
         AppCommand::ResolveUrl(url) => {

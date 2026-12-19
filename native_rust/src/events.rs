@@ -27,7 +27,14 @@ pub enum AppCommand {
     PlaybackControl(PlaybackAction),
     SetLiveCastTitle(String),
     SetAutoRefresh(bool),
-    SearchSongs(String),
+    SearchSongs {
+        query: String,
+        include_all: bool,
+    },
+    RecordSearchSelection {
+        query: String,
+        video_id: String,
+    },
     ResolveUrl(String),
     LoadRecommendations(String),
     LoadArtistTracks(String),

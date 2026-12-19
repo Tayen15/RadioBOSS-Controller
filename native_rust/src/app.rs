@@ -88,6 +88,8 @@ pub struct RadioCasterApp {
 
     // Discovery & Omnibox
     pub omnibox_input: String,
+    pub last_search_query: String,
+    pub search_include_all: bool,
     pub search_results: Vec<TrackItem>,
     pub selected_track: Option<TrackItem>,
     pub edit_title: String,
@@ -184,6 +186,8 @@ impl RadioCasterApp {
             is_editing_cast_title: false,
             cast_title_input: String::new(),
             omnibox_input: String::new(),
+            last_search_query: String::new(),
+            search_include_all: false,
             search_results: Vec::new(),
             selected_track: None,
             edit_title: String::new(),

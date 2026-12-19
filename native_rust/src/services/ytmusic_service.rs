@@ -13,6 +13,7 @@ const YTMUSIC_CLIENT_VERSION: &str = "1.20250101.01.00";
 // InnerTube base64 filter params:
 // "songs" filter = EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D -> decoded: EgWKAQIIAWoKEAkQBRAKEAMQBA==
 const FILTER_SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
+const FILTER_VIDEOS: &str = "EgWKAQIQAWoKEAkQBRAKEAMQBA==";
 const FILTER_ARTISTS: &str = "EgWKAQIgAWoKEAkQBRAKEAMQBA==";
 
 /// Native Rust YouTube Music InnerTube API client & Announcer Cue Sheet generator.
@@ -76,17 +77,130 @@ impl YtMusicService {
             return Ok(Vec::new());
         }
 
-        let body = json!({
-            "context": Self::web_remix_context(),
-            "query": clean_q,
-            "params": FILTER_SONGS
-        });
-
-        let data = self.post_innertube("search", body).await?;
-        let mut results = Vec::new();
-        Self::collect_music_list_items(&data, &mut results, "Pop");
+        let mut results = self
+            .search_innertube_raw(clean_q, Some(FILTER_SONGS), "Pop")
+            .await?;
         results.truncate(limit);
         Ok(results)
+    }
+
+    async fn search_innertube_raw(
+        &self,
+        clean_q: &str,
+        params_filter: Option<&str>,
+        default_genre: &str,
+    ) -> Result<Vec<TrackItem>, String> {
+        let mut body = json!({
+            "context": Self::web_remix_context(),
+            "query": clean_q,
+        });
+        if let Some(p) = params_filter {
+            body["params"] = json!(p);
+        }
+        let data = self.post_innertube("search", body).await?;
+        let mut results = Vec::new();
+        Self::collect_music_list_items(&data, &mut results, default_genre);
+        Ok(results)
+    }
+
+    /// Multi-source smart search combining local SQLite library, official YouTube Music songs,
+    /// and automatic fallback to unfiltered/video tracks with Studio-Aware Reranking.
+    pub async fn search_songs_smart(
+        &self,
+        query: &str,
+        limit: usize,
+        include_all: bool,
+        db: &DatabaseService,
+    ) -> Result<Vec<TrackItem>, String> {
+        let clean_q = query.trim();
+        if clean_q.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Layer 1: Instant local studio library matches
+        let local_tracks = db.search_local_tracks(clean_q, 8);
+        let affinity_map = db.get_search_affinity_map(clean_q);
+        let artist_weights = db.get_studio_artist_weights();
+        let play_counts = db.get_track_play_counts();
+
+        // Layer 2: Official YouTube Music Songs
+        let official_res = self
+            .search_innertube_raw(clean_q, Some(FILTER_SONGS), "Pop")
+            .await;
+        let official_tracks = match official_res {
+            Ok(v) => v,
+            Err(e) => {
+                if !local_tracks.is_empty() {
+                    return Ok(local_tracks);
+                }
+                return Err(e);
+            }
+        };
+
+        let best_official_text_score = official_tracks
+            .iter()
+            .map(|t| text_relevance_score(clean_q, t))
+            .fold(0.0_f32, f32::max);
+
+        // Layer 3: Auto-fallback to unfiltered/video results if user chose "Semua"
+        // OR if official results are sparse (< 5) or poor text match (< 55.0).
+        let need_broad = include_all || official_tracks.len() < 5 || best_official_text_score < 55.0;
+        let mut broad_tracks = Vec::new();
+        if need_broad {
+            if let Ok(unfiltered) = self.search_innertube_raw(clean_q, None, "YouTube").await {
+                broad_tracks.extend(unfiltered);
+            }
+            if broad_tracks.len() < 5 {
+                if let Ok(vids) = self
+                    .search_innertube_raw(clean_q, Some(FILTER_VIDEOS), "Video")
+                    .await
+                {
+                    broad_tracks.extend(vids);
+                }
+            }
+        }
+
+        // Deduplicate by video_id while keeping track of whether it is an official song
+        let mut by_id: HashMap<String, (TrackItem, bool)> = HashMap::new();
+        for t in official_tracks {
+            by_id.entry(t.video_id.clone()).or_insert((t, true));
+        }
+        for t in local_tracks {
+            by_id
+                .entry(t.video_id.clone())
+                .and_modify(|(existing, _)| {
+                    if existing.duration_seconds.unwrap_or(0) == 0
+                        && t.duration_seconds.unwrap_or(0) > 0
+                    {
+                        existing.duration_seconds = t.duration_seconds;
+                        existing.duration_formatted = t.duration_formatted.clone();
+                    }
+                })
+                .or_insert((t, true));
+        }
+        for t in broad_tracks {
+            by_id.entry(t.video_id.clone()).or_insert((t, false));
+        }
+
+        let mut scored: Vec<(f32, TrackItem)> = by_id
+            .into_values()
+            .map(|(track, is_official)| {
+                let score = score_search_candidate(
+                    clean_q,
+                    &track,
+                    is_official,
+                    &affinity_map,
+                    &artist_weights,
+                    &play_counts,
+                );
+                (score, track)
+            })
+            .collect();
+
+        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut out: Vec<TrackItem> = scored.into_iter().map(|(_, t)| t).collect();
+        out.truncate(limit);
+        Ok(out)
     }
 
     /// Fetches "Up Next" / radio mix recommendations for a seed video_id.
@@ -910,9 +1024,132 @@ fn extract_key_lyric_quote(lyrics: Option<&str>) -> Option<String> {
     cleaned.into_iter().next()
 }
 
+fn normalize_tokens(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .map(|w| w.to_string())
+        .collect()
+}
+
+pub fn text_relevance_score(query: &str, track: &TrackItem) -> f32 {
+    let q_tokens = normalize_tokens(query);
+    if q_tokens.is_empty() {
+        return 0.0;
+    }
+    let q_joined = q_tokens.join(" ");
+    let title_norm = normalize_tokens(&track.title).join(" ");
+    let artist_norm = normalize_tokens(&track.artists_joined()).join(" ");
+    let combined = format!("{artist_norm} {title_norm}");
+
+    let mut score = 0.0_f32;
+    if title_norm == q_joined {
+        score += 70.0;
+    } else if combined == q_joined || format!("{title_norm} {artist_norm}") == q_joined {
+        score += 75.0;
+    } else if title_norm.starts_with(&q_joined) || combined.contains(&q_joined) {
+        score += 48.0;
+    }
+
+    let matched = q_tokens
+        .iter()
+        .filter(|tok| title_norm.contains(tok.as_str()) || artist_norm.contains(tok.as_str()))
+        .count();
+    let ratio = matched as f32 / q_tokens.len() as f32;
+    score += ratio * 42.0;
+
+    score
+}
+
+pub fn score_search_candidate(
+    query: &str,
+    track: &TrackItem,
+    is_official: bool,
+    affinity_map: &HashMap<String, u64>,
+    artist_weights: &HashMap<String, u64>,
+    play_counts: &HashMap<String, (u64, bool)>,
+) -> f32 {
+    let mut score = text_relevance_score(query, track);
+
+    if let Some(&sel_cnt) = affinity_map.get(&track.video_id) {
+        score += 35.0 + (sel_cnt.min(10) as f32 * 5.0);
+    }
+
+    if let Some(&(plays, is_cached)) = play_counts.get(&track.video_id) {
+        score += (plays.min(12) as f32) * 2.0;
+        if is_cached {
+            score += 8.0;
+        }
+    }
+
+    let primary_artist_lower = track.primary_artist().trim().to_lowercase();
+    if let Some(&artist_plays) = artist_weights.get(&primary_artist_lower) {
+        score += (artist_plays.min(20) as f32) * 0.9;
+    }
+
+    if is_official {
+        score += 10.0;
+    }
+
+    let q_lower = query.to_lowercase();
+    let t_lower = track.title.to_lowercase();
+    if let Some(dur) = track.duration_seconds {
+        if dur > 0 && dur < 60 && !q_lower.contains("short") && !q_lower.contains("jingle") {
+            score -= 30.0;
+        }
+    }
+    let noise_terms = [
+        "1 hour",
+        "10 hours",
+        "slowed",
+        "reverb",
+        "sped up",
+        "nightcore",
+        "karaoke",
+        "reaction",
+        "8d audio",
+        "tutorial",
+    ];
+    for term in noise_terms {
+        if t_lower.contains(term) && !q_lower.contains(term) {
+            score -= 28.0;
+        }
+    }
+
+    score
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_studio_search_reranking() {
+        let track_a = TrackItem {
+            video_id: "vid_olivia".into(),
+            title: "the cure".into(),
+            artists: vec!["Olivia Rodrigo".into()],
+            duration_seconds: Some(298),
+            ..Default::default()
+        };
+        let track_b = TrackItem {
+            video_id: "vid_slowed".into(),
+            title: "the cure (slowed + reverb)".into(),
+            artists: vec!["Unknown".into()],
+            duration_seconds: Some(320),
+            ..Default::default()
+        };
+        let mut affinity = HashMap::new();
+        affinity.insert("vid_olivia".to_string(), 3);
+        let artists = HashMap::new();
+        let plays = HashMap::new();
+
+        let s_a = score_search_candidate("the cure", &track_a, true, &affinity, &artists, &plays);
+        let s_b = score_search_candidate("the cure", &track_b, false, &affinity, &artists, &plays);
+        assert!(s_a > s_b + 50.0);
+    }
 
     #[test]
     fn test_duration_parsing_and_formatting() {
@@ -991,3 +1228,5 @@ mod tests {
         assert!(tp.broadcaster_tips.iter().any(|t| t.contains("3 kali")));
     }
 }
+
+
