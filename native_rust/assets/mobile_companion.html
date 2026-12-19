@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#09090B" />
+  <link rel="manifest" href="/mobile/manifest.json" />
+  <title>CastDeck Mobile</title>
+  <style>
+    :root {
+      --bg: #09090B; --card: #121216; --elev: #1B1B22; --border: #272730;
+      --text: #F4F4F5; --muted: #A1A1AA; --amber: #F59E0B; --amber-dark: #141008;
+      --green: #34D399; --red: #F87171; --cyan: #38BDF8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding-bottom: 76px; min-height: 100vh;
+    }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(9,9,11,0.92); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); display: inline-block; }
+    .dot.on { background: var(--green); }
+    .pill {
+      font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+      border: 1px solid var(--border); color: var(--muted);
+    }
+    .pill.live { color: var(--red); border-color: rgba(248,113,113,.45); background: rgba(248,113,113,.12); }
+    .pill.amber { color: var(--amber); border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.12); }
+    main { max-width: 640px; margin: 0 auto; padding: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px; margin-bottom: 12px;
+    }
+    .title { font-weight: 700; font-size: 16px; margin: 0 0 4px; }
+    .sub { font-size: 12.5px; color: var(--muted); margin: 0; }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--elev); color: var(--text);
+      border-radius: 8px; padding: 10px 14px; font-size: 13px; font-weight: 600;
+      cursor: pointer; min-height: 40px;
+    }
+    .btn.amber { background: var(--amber); color: var(--amber-dark); border-color: transparent; font-weight: 700; }
+    .btn.danger { background: rgba(248,113,113,.15); color: var(--red); border-color: rgba(248,113,113,.35); }
+    .btn.sm { padding: 6px 10px; font-size: 12px; min-height: 34px; }
+    .btn:disabled { opacity: .45; }
+    .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+    input {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 14px;
+    }
+    .track {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px; border-radius: 9px; background: var(--bg);
+      border: 1px solid var(--border); margin-top: 8px;
+    }
+    .track-info { min-width: 0; flex: 1; }
+    .track-title { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar-bg { height: 5px; background: var(--elev); border-radius: 4px; overflow: hidden; margin-top: 8px; }
+    .bar-fill { height: 100%; background: var(--amber); width: 0%; transition: width .25s linear; }
+    nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+      background: rgba(18,18,22,0.96); backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    }
+    nav button {
+      background: none; border: none; color: var(--muted); font-size: 11.5px;
+      font-weight: 600; padding: 8px 4px; border-radius: 8px; cursor: pointer;
+    }
+    nav button.active { color: var(--amber); background: rgba(245,158,11,.12); }
+    .hidden { display: none !important; }
+    #toast {
+      position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+      background: var(--elev); border: 1px solid var(--amber); color: var(--text);
+      padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+      opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50;
+    }
+    #toast.show { opacity: 1; }
+    .cue-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 8px; line-height: 1.55; font-size: 13.5px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span id="wsDot" class="dot"></span> CastDeck Mobile</div>
+    <span id="rbBadge" class="pill">Menghubungkan...</span>
+  </header>
+
+  <main>
+    <!-- PIN Gate -->
+    <section id="authView" class="card hidden">
+      <h2 class="title">Masuk ke Studio CastDeck</h2>
+      <p class="sub">Masukkan 6-digit PIN dari Pengaturan → Mobile Remote di PC studio.</p>
+      <div class="row" style="margin-top:12px;">
+        <input id="pinInput" type="text" inputmode="numeric" placeholder="PIN 6 digit..." />
+        <button class="btn amber" onclick="savePin()">Masuk</button>
+      </div>
+    </section>
+
+    <!-- Tab 1: On-Air -->
+    <section id="tabOnAir" class="hidden">
+      <div class="card">
+        <div class="between">
+          <span id="npStatus" class="pill">STANDBY</span>
+          <span id="npTime" class="sub" style="font-family:monospace;color:var(--amber)">00:00 / 00:00</span>
+        </div>
+        <h2 id="npTitle" class="title" style="margin-top:10px;">Belum ada lagu diputar</h2>
+        <div class="bar-bg"><div id="npBar" class="bar-fill"></div></div>
+        <div id="transportBox" class="grid4">
+          <button class="btn amber" onclick="sendTransport('play')">Putar</button>
+          <button class="btn" onclick="sendTransport('pause')">Jeda</button>
+          <button class="btn" onclick="sendTransport('next')">Lewati</button>
+          <button class="btn danger" onclick="confirmStop()">Stop</button>
+        </div>
+        <p id="producerNote" class="sub hidden" style="margin-top:10px;">Mode Producer aktif (kontrol transport dikunci di Desktop).</p>
+      </div>
+      <div class="card">
+        <div class="between">
+          <span class="title" style="font-size:14px;">Antrean Berikutnya</span>
+          <span id="tabLabel" class="pill amber">Auto / Aktif</span>
+        </div>
+        <div id="miniQueue"></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Search & Add -->
+    <section id="tabSearch" class="hidden">
+      <div class="card">
+        <div class="row">
+          <input id="searchInput" type="search" placeholder="Cari lagu atau artis..." onkeydown="if(event.key==='Enter')doSearch()" />
+          <button class="btn amber" onclick="doSearch()">Cari</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="modeResmi" class="btn sm amber" onclick="setSearchMode(false)">Lagu Resmi</button>
+          <button id="modeSemua" class="btn sm" onclick="setSearchMode(true)">Semua / Video</button>
+        </div>
+      </div>
+      <div id="searchResults"></div>
+      <audio id="previewAudio" controls class="hidden" style="width:100%;margin-top:8px;"></audio>
+    </section>
+
+    <!-- Tab 3: Queue & Sets -->
+    <section id="tabSets" class="hidden">
+      <div class="card">
+        <div class="between">
+          <span class="title" style="font-size:14px;">Koleksi Set Playlist</span>
+          <button class="btn sm" onclick="loadSets()">Muat Ulang</button>
+        </div>
+        <div id="setsList"></div>
+        <div id="setItems"></div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Cue & Lyrics -->
+    <section id="tabCue" class="hidden">
+      <div class="card">
+        <div class="between">
+          <span class="title" style="font-size:14px;">Lembar Cue Penyiar</span>
+          <button class="btn sm amber" onclick="loadCurrentCue()">Muat Lagu On-Air</button>
+        </div>
+        <div id="cueContent"><p class="sub" style="margin-top:8px;">Tekan tombol di atas atau pilih lagu dari pencarian untuk melihat naskah intro, outro, dan lirik.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <nav id="bottomNav" class="hidden">
+    <button class="active" onclick="switchTab('tabOnAir', this)">On-Air</button>
+    <button onclick="switchTab('tabSearch', this)">Cari</button>
+    <button onclick="switchTab('tabSets', this)">Set</button>
+    <button onclick="switchTab('tabCue', this)">Cue</button>
+  </nav>
+  <div id="toast"></div>
+
+  <script>
+    const qs = new URLSearchParams(location.search);
+    let token = qs.get('token') || localStorage.getItem('castdeck_pin') || '';
+    if (qs.get('token')) localStorage.setItem('castdeck_pin', token);
+    let includeAll = false;
+    let currentState = null;
+    let ws = null;
+    let currentTab = 'tabOnAir';
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function api(path, opts = {}) {
+      const sep = path.includes('?') ? '&' : '?';
+      return fetch(path + sep + 'token=' + encodeURIComponent(token), opts);
+    }
+
+    function savePin() {
+      token = document.getElementById('pinInput').value.trim();
+      localStorage.setItem('castdeck_pin', token);
+      connectWS();
+    }
+
+    function switchTab(id, btn) {
+      currentTab = id;
+      ['tabOnAir','tabSearch','tabSets','tabCue'].forEach(t => document.getElementById(t).classList.toggle('hidden', t !== id));
+      document.querySelectorAll('#bottomNav button').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      if (id === 'tabSets') loadSets();
+    }
+
+    function setSearchMode(all) {
+      includeAll = all;
+      document.getElementById('modeResmi').className = 'btn sm ' + (!all ? 'amber' : '');
+      document.getElementById('modeSemua').className = 'btn sm ' + (all ? 'amber' : '');
+      if (document.getElementById('searchInput').value.trim()) doSearch();
+    }
+
+    function parseSec(s) {
+      const p = (s || '0:0').split(':').map(Number);
+      return p.length === 3 ? p[0]*3600+p[1]*60+p[2] : (p[0]||0)*60+(p[1]||0);
+    }
+
+    function renderState(st) {
+      currentState = st;
+      document.getElementById('authView').classList.add('hidden');
+      document.getElementById('bottomNav').classList.remove('hidden');
+      switchTab(currentTab, document.querySelector('#bottomNav button.active'));
+
+      const rb = document.getElementById('rbBadge');
+      rb.textContent = st.connected ? 'RadioBOSS Terhubung' : 'RadioBOSS Terputus';
+      rb.className = 'pill ' + (st.connected ? 'amber' : '');
+
+      const np = st.now_playing;
+      const status = np ? np.status : 'stopped';
+      const stEl = document.getElementById('npStatus');
+      stEl.textContent = status === 'playing' ? 'ON-AIR' : status === 'paused' ? 'JEDA' : 'STANDBY';
+      stEl.className = 'pill ' + (status === 'playing' ? 'live' : '');
+      document.getElementById('npTitle').textContent = np ? np.title : 'RadioBOSS Standby';
+      const pos = (np && np.position) || '00:00';
+      const dur = (np && np.duration) || '00:00';
+      document.getElementById('npTime').textContent = pos + ' / ' + dur;
+      const pct = parseSec(dur) > 0 ? Math.min(100, (parseSec(pos) / parseSec(dur)) * 100) : 0;
+      document.getElementById('npBar').style.width = pct + '%';
+
+      document.getElementById('transportBox').classList.toggle('hidden', !st.allow_transport);
+      document.getElementById('producerNote').classList.toggle('hidden', !!st.allow_transport);
+      document.getElementById('tabLabel').textContent = st.active_tab || 'Auto / Aktif';
+
+      const qEl = document.getElementById('miniQueue');
+      const items = (st.playlist || []).slice(0, 8);
+      qEl.innerHTML = items.length ? items.map(it =>
+        `<div class="track"><div class="track-info"><div class="track-title">${esc(it.display_title)}</div><div class="track-sub">${esc(it.duration)}</div></div></div>`
+      ).join('') : '<p class="sub" style="margin-top:8px;">Antrean masih kosong.</p>';
+    }
+
+    function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+    async function sendTransport(action) {
+      const r = await api('/api/mobile/transport', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ action })
+      });
+      if (!r.ok) toast('Aksi ditolak / gagal');
+    }
+
+    function confirmStop() {
+      if (confirm('Hentikan pemutaran siaran RadioBOSS?')) sendTransport('stop');
+    }
+
+    async function doSearch() {
+      const q = document.getElementById('searchInput').value.trim();
+      if (!q) return;
+      const box = document.getElementById('searchResults');
+      box.innerHTML = '<div class="card"><p class="sub">Mencari lagu...</p></div>';
+      const r = await api('/api/mobile/search?q=' + encodeURIComponent(q) + '&all=' + (includeAll ? '1' : '0'));
+      if (!r.ok) { box.innerHTML = '<div class="card"><p class="sub">Gagal mencari.</p></div>'; return; }
+      const tracks = await r.json();
+      window._lastTracks = tracks;
+      box.innerHTML = tracks.map((t, i) => `
+        <div class="track">
+          <div class="track-info">
+            <div class="track-title">${esc(t.title)}</div>
+            <div class="track-sub">${esc((t.artists||[]).join(', '))} • ${esc(t.duration_formatted || '00:00')}</div>
+          </div>
+          <div class="row">
+            <button class="btn sm" onclick="previewTrack(${i})">▶</button>
+            <button class="btn sm amber" onclick="queueTrack(${i}, -2)">Next</button>
+            <button class="btn sm" onclick="queueTrack(${i}, -1)">+Antre</button>
+          </div>
+        </div>
+      `).join('') || '<div class="card"><p class="sub">Lagu tidak ditemukan.</p></div>';
+    }
+
+    function previewTrack(i) {
+      const t = (window._lastTracks || [])[i]; if (!t) return;
+      const au = document.getElementById('previewAudio');
+      au.src = '/api/stream/' + encodeURIComponent(t.video_id) + '.mp3';
+      au.classList.remove('hidden');
+      au.play().catch(() => {});
+    }
+
+    async function queueTrack(i, pos) {
+      const t = (window._lastTracks || [])[i]; if (!t) return;
+      const r = await api('/api/mobile/queue', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ track: t, pos })
+      });
+      toast(r.ok ? 'Lagu dikirim ke RadioBOSS' : 'Gagal mengirim lagu');
+    }
+
+    async function loadSets() {
+      const r = await api('/api/mobile/sets');
+      if (!r.ok) return;
+      const sets = await r.json();
+      document.getElementById('setsList').innerHTML = sets.map(s =>
+        `<div class="track" onclick="openSet('${esc(s.id)}')" style="cursor:pointer;"><div class="track-info"><div class="track-title">${esc(s.name)}</div><div class="track-sub">${s.track_count} lagu</div></div><span class="pill">Buka</span></div>`
+      ).join('') || '<p class="sub" style="margin-top:8px;">Belum ada Set Playlist.</p>';
+    }
+
+    async function openSet(id) {
+      const r = await api('/api/mobile/sets/' + encodeURIComponent(id));
+      if (!r.ok) return;
+      const items = await r.json();
+      window._lastTracks = items.map(it => ({
+        video_id: it.video_id, title: it.title, artists: [it.artist],
+        album: it.album || null, duration_seconds: it.duration_seconds,
+        duration_formatted: it.duration_formatted, thumbnail_url: it.thumbnail_url || null,
+        url: 'https://music.youtube.com/watch?v=' + it.video_id, year: null, genre: null
+      }));
+      document.getElementById('setItems').innerHTML = items.map((it, i) => `
+        <div class="track">
+          <div class="track-info"><div class="track-title">${esc(it.title)}</div><div class="track-sub">${esc(it.artist)} • ${esc(it.duration_formatted)}</div></div>
+          <button class="btn sm amber" onclick="queueTrack(${i}, -2)">Next</button>
+        </div>
+      `).join('');
+    }
+
+    async function loadCurrentCue() {
+      const title = (currentState && currentState.now_playing && currentState.now_playing.title) || '';
+      if (!title) { toast('Tidak ada lagu aktif'); return; }
+      const box = document.getElementById('cueContent');
+      box.innerHTML = '<p class="sub" style="margin-top:8px;">Memuat naskah & lirik...</p>';
+      const r = await api('/api/mobile/cue?title=' + encodeURIComponent(title));
+      if (!r.ok) { box.innerHTML = '<p class="sub">Gagal memuat cue.</p>'; return; }
+      const d = await r.json();
+      const tp = d.talking_points || {};
+      box.innerHTML = `
+        <div class="cue-box"><strong>Intro:</strong>\n${esc(tp.intro_script || '-')}</div>
+        <div class="cue-box"><strong>Outro:</strong>\n${esc(tp.outro_script || '-')}</div>
+        <div class="cue-box"><strong>Lirik:</strong>\n${esc(d.lyrics || '-')}</div>
+      `;
+    }
+
+    function connectWS() {
+      if (!token) {
+        document.getElementById('authView').classList.remove('hidden');
+        document.getElementById('rbBadge').textContent = 'Butuh PIN';
+        return;
+      }
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/api/mobile/ws?token=${encodeURIComponent(token)}`);
+      ws.onopen = () => document.getElementById('wsDot').classList.add('on');
+      ws.onmessage = (ev) => { try { renderState(JSON.parse(ev.data)); } catch {} };
+      ws.onclose = () => {
+        document.getElementById('wsDot').classList.remove('on');
+        api('/api/mobile/state').then(r => {
+          if (r.status === 401 || r.status === 403) {
+            document.getElementById('authView').classList.remove('hidden');
+            document.getElementById('rbBadge').textContent = 'PIN Salah / Nonaktif';
+          } else {
+            setTimeout(connectWS, 2500);
+          }
+        }).catch(() => setTimeout(connectWS, 3000));
+      };
+    }
+    connectWS();
+  </script>
+</body>
+</html>

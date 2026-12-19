@@ -15,6 +15,7 @@ use crate::models::track::{HistoryItem, TrackItem};
 use crate::services::audio_player::AudioPlayerService;
 use crate::services::cache_service::CacheService;
 use crate::services::db_service::DatabaseService;
+use crate::services::mobile_hub::MobileHub;
 use crate::services::radioboss_service::RadioBossService;
 use crate::services::settings_service::SettingsService;
 use crate::services::system_service;
@@ -35,6 +36,7 @@ pub struct BackendContext {
     pub telemetry: TelemetryService,
     pub update: UpdateService,
     pub audio: AudioPlayerService,
+    pub mobile_hub: MobileHub,
 }
 
 pub fn spawn_backend_workers(
@@ -159,10 +161,17 @@ pub fn spawn_backend_workers(
                             });
                         }
 
+                        services.mobile_hub.update_status(
+                            true,
+                            status.now_playing.clone(),
+                            &cfg.target_playlist_tab,
+                            cfg.mobile_allow_transport,
+                        );
                         emit_poll(AppEvent::StatusUpdated { status });
 
                         if let Ok(pl) = services.radioboss.get_playlist(&cfg, 50).await {
                             *playlist_cache.lock().unwrap() = pl.clone();
+                            services.mobile_hub.update_playlist(pl.clone());
                             emit_poll(AppEvent::PlaylistUpdated { tracks: pl });
                         }
                     } else {
@@ -175,6 +184,12 @@ pub fn spawn_backend_workers(
                                     let _ = tel.sync_outbox_to_casterhub().await;
                                 });
                             }
+                            services.mobile_hub.update_status(
+                                false,
+                                None,
+                                &cfg.target_playlist_tab,
+                                cfg.mobile_allow_transport,
+                            );
                             emit_poll(AppEvent::StatusUpdated { status });
                         }
                     }
@@ -827,6 +842,9 @@ async fn handle_command(
                 emit(AppEvent::StatusUpdated { status: st });
                 let cstats = services.cache.get_cache_stats(&saved);
                 let clist = services.db.get_all_cached_tracks(200);
+                services
+                    .mobile_hub
+                    .update_permissions(saved.mobile_allow_transport);
                 emit(AppEvent::CacheStatsUpdated {
                     stats: cstats,
                     cached_tracks: clist,

@@ -17,6 +17,7 @@ use crate::models::track::{
 };
 use crate::models::APP_VERSION;
 use crate::services::audio_player::AudioPlayerService;
+use crate::services::mobile_hub::MobileHub;
 use crate::ui::theme::{
     configure_studio_theme, mono_text, BORDER_COLOR, CHASSIS_BG, TEXT_MUTED, TEXT_SECONDARY,
 };
@@ -51,6 +52,7 @@ pub enum SettingsTab {
     Broadcast,
     Storage,
     CasterHub,
+    MobileRemote,
     System,
 }
 
@@ -72,6 +74,8 @@ pub struct RadioCasterApp {
     pub cmd_tx: UnboundedSender<AppCommand>,
     pub evt_rx: UnboundedReceiver<AppEvent>,
     pub audio: AudioPlayerService,
+    pub mobile_hub: MobileHub,
+    pub lan_ip: String,
 
     // Connection & RadioBOSS State
     pub config: AppConfig,
@@ -162,11 +166,13 @@ impl RadioCasterApp {
         cmd_tx: UnboundedSender<AppCommand>,
         evt_rx: UnboundedReceiver<AppEvent>,
         audio: AudioPlayerService,
+        mobile_hub: MobileHub,
     ) -> Self {
         configure_studio_theme(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
 
         let logo_texture = load_logo_texture(&cc.egui_ctx);
+        let lan_ip = MobileHub::get_local_lan_ip();
 
         // Kick off initial mood & global chart data immediately
         let _ = cmd_tx.send(AppCommand::LoadMoodTracks(
@@ -178,6 +184,8 @@ impl RadioCasterApp {
             cmd_tx,
             evt_rx,
             audio,
+            mobile_hub,
+            lan_ip,
             config: AppConfig::default(),
             draft_config: AppConfig::default(),
             rb_status: RadioBossStatus::default(),

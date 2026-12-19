@@ -15,6 +15,7 @@ use crate::events::{AppCommand, AppEvent};
 use crate::services::audio_player::AudioPlayerService;
 use crate::services::cache_service::CacheService;
 use crate::services::db_service::DatabaseService;
+use crate::services::mobile_hub::MobileHub;
 use crate::services::radioboss_service::RadioBossService;
 use crate::services::settings_service::SettingsService;
 use crate::services::stream_server::{spawn_stream_server, StreamServerState};
@@ -42,16 +43,21 @@ fn main() -> eframe::Result<()> {
     let telemetry = TelemetryService::new(db.clone(), settings.clone());
     let update = UpdateService::new();
     let audio = AudioPlayerService::new();
+    let mobile_hub = MobileHub::new();
 
-    // Start local/LAN Axum MP3 stream relay server (:8000)
+    let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<AppCommand>();
+    let (evt_tx, evt_rx) = mpsc::unbounded_channel::<AppEvent>();
+
+    // Start local/LAN Axum MP3 stream relay & Mobile Companion WebApp server (:8000)
     spawn_stream_server(StreamServerState {
         settings: settings.clone(),
         cache: cache.clone(),
         ytdlp: ytdlp.clone(),
+        db: db.clone(),
+        ytmusic: ytmusic.clone(),
+        mobile_hub: mobile_hub.clone(),
+        cmd_tx: cmd_tx.clone(),
     });
-
-    let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<AppCommand>();
-    let (evt_tx, evt_rx) = mpsc::unbounded_channel::<AppEvent>();
 
     let backend_ctx = BackendContext {
         db,
@@ -63,6 +69,7 @@ fn main() -> eframe::Result<()> {
         telemetry,
         update,
         audio: audio.clone(),
+        mobile_hub: mobile_hub.clone(),
     };
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -86,7 +93,9 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             let _enter = rt_handle.enter();
             spawn_backend_workers(backend_ctx, cmd_rx, evt_tx, cc.egui_ctx.clone());
-            Ok(Box::new(RadioCasterApp::new(cc, cmd_tx, evt_rx, audio)))
+            Ok(Box::new(RadioCasterApp::new(
+                cc, cmd_tx, evt_rx, audio, mobile_hub,
+            )))
         }),
     );
     drop(_guard);

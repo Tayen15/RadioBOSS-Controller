@@ -1,33 +1,49 @@
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::process::Stdio;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::IntoResponse;
-use axum::routing::get;
-use axum::Router;
+use axum::response::{Html, IntoResponse};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
 use tokio::fs::File;
 use tokio::process::Command;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::io::ReaderStream;
 
+use crate::events::AppCommand;
+use crate::models::radioboss::PlaybackAction;
+use crate::models::track::TrackItem;
 use crate::services::cache_service::CacheService;
+use crate::services::db_service::DatabaseService;
+use crate::services::mobile_hub::MobileHub;
 use crate::services::settings_service::SettingsService;
 use crate::services::ytdlp_service::YtDlpService;
+use crate::services::ytmusic_service::YtMusicService;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+const MOBILE_COMPANION_HTML: &str = include_str!("../../assets/mobile_companion.html");
 
 #[derive(Clone)]
 pub struct StreamServerState {
     pub settings: SettingsService,
     pub cache: CacheService,
     pub ytdlp: YtDlpService,
+    pub db: DatabaseService,
+    pub ytmusic: YtMusicService,
+    pub mobile_hub: MobileHub,
+    pub cmd_tx: UnboundedSender<AppCommand>,
 }
 
 /// Spawns lightweight Axum micro HTTP server (`0.0.0.0:{port}`) to serve `/api/stream/{video_id}.mp3`
-/// to local or LAN RadioBOSS instances.
+/// to local or LAN RadioBOSS instances and host the CastDeck Mobile Companion WebApp (`/mobile`).
 pub fn spawn_stream_server(state: StreamServerState) {
     let port = state.settings.get_config().server_port;
     let bind_port = if port == 0 { 8000 } else { port };
@@ -37,6 +53,17 @@ pub fn spawn_stream_server(state: StreamServerState) {
         let app = Router::new()
             .route("/api/health", get(|| async { "OK" }))
             .route("/api/stream/{video_id}", get(stream_mp3_handler))
+            .route("/mobile", get(mobile_webapp_handler))
+            .route("/mobile/", get(mobile_webapp_handler))
+            .route("/mobile/manifest.json", get(mobile_manifest_handler))
+            .route("/api/mobile/ws", get(mobile_ws_handler))
+            .route("/api/mobile/state", get(mobile_state_handler))
+            .route("/api/mobile/search", get(mobile_search_handler))
+            .route("/api/mobile/queue", post(mobile_queue_handler))
+            .route("/api/mobile/transport", post(mobile_transport_handler))
+            .route("/api/mobile/sets", get(mobile_sets_handler))
+            .route("/api/mobile/sets/{id}", get(mobile_set_items_handler))
+            .route("/api/mobile/cue", get(mobile_cue_handler))
             .with_state(shared);
 
         let addr = SocketAddr::from(([0, 0, 0, 0], bind_port));
@@ -52,6 +79,280 @@ pub fn spawn_stream_server(state: StreamServerState) {
             }
         }
     });
+}
+
+fn check_mobile_auth(
+    state: &StreamServerState,
+    params: &HashMap<String, String>,
+) -> Result<crate::models::config::AppConfig, (StatusCode, &'static str)> {
+    let cfg = state.settings.get_config();
+    if !cfg.enable_mobile_companion {
+        return Err((StatusCode::FORBIDDEN, "Mobile Companion dinonaktifkan"));
+    }
+    let token = params.get("token").map(|s| s.trim()).unwrap_or("");
+    let expected = cfg.mobile_access_pin.trim();
+    if !expected.is_empty() && token != expected {
+        return Err((StatusCode::UNAUTHORIZED, "PIN tidak valid"));
+    }
+    Ok(cfg)
+}
+
+async fn mobile_webapp_handler() -> impl IntoResponse {
+    Html(MOBILE_COMPANION_HTML)
+}
+
+async fn mobile_manifest_handler() -> impl IntoResponse {
+    let manifest = serde_json::json!({
+        "name": "CastDeck Mobile",
+        "short_name": "CastDeck",
+        "start_url": "/mobile",
+        "display": "standalone",
+        "background_color": "#09090B",
+        "theme_color": "#09090B",
+        "description": "Mobile Studio Companion untuk CastDeck"
+    });
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        "application/manifest+json".parse().unwrap(),
+    );
+    (StatusCode::OK, headers, manifest.to_string())
+}
+
+async fn mobile_ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<StreamServerState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    if let Err(err) = check_mobile_auth(&state, &params) {
+        return err.into_response();
+    }
+    ws.on_upgrade(move |socket| handle_mobile_socket(socket, state))
+        .into_response()
+}
+
+async fn handle_mobile_socket(mut socket: WebSocket, state: Arc<StreamServerState>) {
+    state.mobile_hub.client_connected();
+    let mut rx = state.mobile_hub.subscribe();
+
+    // Send immediate state snapshot
+    let initial = state.mobile_hub.snapshot_json();
+    if socket.send(Message::Text(initial.into())).await.is_err() {
+        state.mobile_hub.client_disconnected();
+        return;
+    }
+
+    loop {
+        tokio::select! {
+            recv = rx.recv() => {
+                match recv {
+                    Ok(payload) => {
+                        if socket.send(Message::Text(payload.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        let snap = state.mobile_hub.snapshot_json();
+                        if socket.send(Message::Text(snap.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Ok(Message::Ping(p))) => {
+                        if socket.send(Message::Pong(p)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    state.mobile_hub.client_disconnected();
+}
+
+async fn mobile_state_handler(
+    State(state): State<Arc<StreamServerState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    if let Err(err) = check_mobile_auth(&state, &params) {
+        return err.into_response();
+    }
+    Json(state.mobile_hub.get_snapshot()).into_response()
+}
+
+async fn mobile_search_handler(
+    State(state): State<Arc<StreamServerState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    if let Err(err) = check_mobile_auth(&state, &params) {
+        return err.into_response();
+    }
+    let q = params.get("q").cloned().unwrap_or_default();
+    let include_all = matches!(
+        params.get("all").map(|s| s.as_str()),
+        Some("1" | "true" | "yes")
+    );
+    match state
+        .ytmusic
+        .search_songs_smart(&q, 15, include_all, &state.db)
+        .await
+    {
+        Ok(tracks) => {
+            for t in &tracks {
+                state.ytdlp.store_track_meta(t);
+            }
+            Json(tracks).into_response()
+        }
+        Err(e) => (StatusCode::BAD_GATEWAY, e).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct MobileQueuePayload {
+    track: TrackItem,
+    #[serde(default = "default_queue_pos")]
+    pos: i32,
+}
+
+fn default_queue_pos() -> i32 {
+    -2
+}
+
+async fn mobile_queue_handler(
+    State(state): State<Arc<StreamServerState>>,
+    Query(params): Query<HashMap<String, String>>,
+    Json(payload): Json<MobileQueuePayload>,
+) -> impl IntoResponse {
+    let cfg = match check_mobile_auth(&state, &params) {
+        Ok(c) => c,
+        Err(err) => return err.into_response(),
+    };
+    state.ytdlp.store_track_meta(&payload.track);
+    let _ = state.cmd_tx.send(AppCommand::QueueTrack {
+        track: payload.track,
+        pos: payload.pos,
+        use_cache: true,
+        target_tab: cfg.target_playlist_tab,
+        skip_repeat_check: false,
+    });
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
+#[derive(Deserialize)]
+struct MobileTransportPayload {
+    action: String,
+}
+
+async fn mobile_transport_handler(
+    State(state): State<Arc<StreamServerState>>,
+    Query(params): Query<HashMap<String, String>>,
+    Json(payload): Json<MobileTransportPayload>,
+) -> impl IntoResponse {
+    let cfg = match check_mobile_auth(&state, &params) {
+        Ok(c) => c,
+        Err(err) => return err.into_response(),
+    };
+    if !cfg.mobile_allow_transport {
+        return (
+            StatusCode::FORBIDDEN,
+            "Kontrol transport dinonaktifkan untuk Mobile Companion",
+        )
+            .into_response();
+    }
+    let act = match payload.action.to_lowercase().as_str() {
+        "play" => PlaybackAction::Play,
+        "pause" => PlaybackAction::Pause,
+        "next" => PlaybackAction::Next,
+        "stop" => PlaybackAction::Stop,
+        _ => return (StatusCode::BAD_REQUEST, "Aksi tidak dikenali").into_response(),
+    };
+    let _ = state.cmd_tx.send(AppCommand::PlaybackControl(act));
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
+async fn mobile_sets_handler(
+    State(state): State<Arc<StreamServerState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    if let Err(err) = check_mobile_auth(&state, &params) {
+        return err.into_response();
+    }
+    let sets = state.db.get_playlist_sets();
+    Json(sets).into_response()
+}
+
+async fn mobile_set_items_handler(
+    State(state): State<Arc<StreamServerState>>,
+    AxumPath(id): AxumPath<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    if let Err(err) = check_mobile_auth(&state, &params) {
+        return err.into_response();
+    }
+    let items = state.db.get_playlist_set_items(&id);
+    Json(items).into_response()
+}
+
+async fn mobile_cue_handler(
+    State(state): State<Arc<StreamServerState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    if let Err(err) = check_mobile_auth(&state, &params) {
+        return err.into_response();
+    }
+    let raw_title = params.get("title").cloned().unwrap_or_default();
+    let trimmed = raw_title.trim();
+    if trimmed.is_empty() {
+        return (StatusCode::BAD_REQUEST, "Judul lagu kosong").into_response();
+    }
+
+    // Try finding matching track via smart search to get video_id + metadata
+    let maybe_track = state
+        .ytmusic
+        .search_songs_smart(trimmed, 1, false, &state.db)
+        .await
+        .ok()
+        .and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) });
+
+    let (video_id, track_opt) = if let Some(t) = maybe_track {
+        (t.video_id.clone(), Some(t))
+    } else {
+        let parts: Vec<&str> = trimmed.splitn(2, " - ").collect();
+        let (artist, title) = if parts.len() == 2 {
+            (parts[0].trim().to_string(), parts[1].trim().to_string())
+        } else {
+            ("Radio".to_string(), trimmed.to_string())
+        };
+        (
+            String::new(),
+            Some(TrackItem {
+                video_id: String::new(),
+                title,
+                artists: vec![artist],
+                album: None,
+                duration_seconds: None,
+                duration_formatted: Some("00:00".to_string()),
+                thumbnail_url: None,
+                url: String::new(),
+                year: None,
+                genre: None,
+            }),
+        )
+    };
+
+    let res = state
+        .ytmusic
+        .get_lyrics_and_talking_points(&video_id, track_opt.as_ref(), &state.db)
+        .await;
+    Json(res).into_response()
 }
 
 async fn stream_mp3_handler(
