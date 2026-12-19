@@ -36,6 +36,7 @@ export default function StationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // 1. Fetch Station Details
   useEffect(() => {
@@ -168,7 +169,8 @@ export default function StationPage() {
   const copyStationLink = () => {
     if (typeof window !== "undefined") {
       navigator.clipboard.writeText(window.location.href);
-      alert("Tautan stasiun radio berhasil disalin ke clipboard!");
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
     }
   };
 
@@ -198,9 +200,9 @@ export default function StationPage() {
           </Link>
           <button
             onClick={copyStationLink}
-            className="bg-control hover:bg-zinc-700 text-zinc-300 hover:text-white border border-borderLine px-3 py-1 rounded transition flex items-center gap-1"
+            className="bg-control hover:bg-zinc-700 text-zinc-300 hover:text-white border border-borderLine px-3 py-1.5 rounded-lg transition flex items-center gap-1.5"
           >
-            <span>🔗 Bagikan Stasiun</span>
+            <span>{copiedLink ? "Tautan Tersalin" : "Bagikan Stasiun"}</span>
           </button>
         </div>
 
@@ -239,7 +241,7 @@ export default function StationPage() {
                 {station?.station_name || "Radio Stasiun Caster"}
               </h1>
               <p className="text-xs sm:text-sm text-zinc-400">
-                Studio penyiaran musik resmi yang ditenagai oleh Radio Caster Bridge & RadioBOSS.
+                Studio penyiaran musik resmi yang ditenagai oleh CastDeck &amp; RadioBOSS.
               </p>
             </div>
 
@@ -306,8 +308,22 @@ export default function StationPage() {
           ) : (
             <div className="bg-carbon border border-borderLine rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                <div className="h-12 w-12 rounded-xl bg-control border border-borderLine flex items-center justify-center text-amberSignal text-2xl shrink-0">
-                  📻
+                <div className="h-12 w-12 rounded-xl bg-control border border-borderLine flex items-center justify-center text-amberSignal shrink-0">
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+                    <path d="M16.24 7.76a6 6 0 0 1 0 8.49" />
+                    <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
+                  </svg>
                 </div>
                 <div className="min-w-0">
                   <div className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider font-semibold flex items-center gap-2">
