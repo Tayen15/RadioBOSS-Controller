@@ -108,7 +108,7 @@ impl Default for AppConfig {
             station_public_name: String::new(),
             enable_crowd_metadata: true,
             public_stream_url: String::new(),
-            enable_online_requests: true,
+            enable_online_requests: false,
             total_airtime_seconds: 0,
             enable_mobile_companion: false,
             mobile_access_pin: "246810".to_string(),

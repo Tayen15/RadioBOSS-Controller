@@ -33,7 +33,6 @@ pub fn render_recommendations(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                 (RecSubTab::UpNext, "Up Next"),
                 (RecSubTab::Artist, "Top Artis"),
                 (RecSubTab::GlobalCharts, "Global Charts"),
-                (RecSubTab::ListenerInbox, "Request Masuk"),
                 (RecSubTab::DjTopChart, "DJ Top Chart"),
                 (RecSubTab::DjSmartRotation, "Rotasi Cerdas"),
                 (RecSubTab::Moods, "Mood Siaran"),

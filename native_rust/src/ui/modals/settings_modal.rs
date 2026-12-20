@@ -891,13 +891,6 @@ fn render_casterhub_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut RadioC
         ui.add_space(8.0);
         toggle_row(
             ui,
-            "Kotak Request Pendengar Online",
-            "Pendengar dapat mengirim request lagu melalui halaman publik stasiun",
-            &mut app.draft_config.enable_online_requests,
-        );
-        ui.add_space(8.0);
-        toggle_row(
-            ui,
             "Saran Metadata Crowd-Cleaned",
             "Menggunakan judul bersih hasil kurasi komunitas CasterHub",
             &mut app.draft_config.enable_crowd_metadata,
@@ -912,14 +905,6 @@ fn render_casterhub_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut RadioC
             [ui.available_width(), 28.0],
             egui::TextEdit::singleline(&mut app.draft_config.station_public_name)
                 .hint_text("Kosongkan untuk tampil sebagai Stasiun Anonim"),
-        );
-
-        ui.add_space(6.0);
-        ui.label(semibold_text("URL Audio Stream Publik (Opsional)", 11.5, TEXT_SECONDARY));
-        ui.add_sized(
-            [ui.available_width(), 28.0],
-            egui::TextEdit::singleline(&mut app.draft_config.public_stream_url)
-                .hint_text("https://stream.radioanda.id/live"),
         );
 
         ui.add_space(6.0);
