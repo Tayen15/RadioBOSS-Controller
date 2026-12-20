@@ -1,6 +1,6 @@
 [package]
 name = "castdeck"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 authors = ["Firtiansyah Okta <tiantiantitik@gmail.com>"]
 description = "CastDeck - Broadcast Audio Bridge & RadioBOSS Controller"
