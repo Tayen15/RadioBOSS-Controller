@@ -353,15 +353,19 @@
       { tab: 'tabCue', sel: '#bottomNav button:nth-child(4)', label: 'Langkah 5/5', title: 'Lembar Cue & Lirik Penyiar', body: 'Tab Cue memuat otomatis naskah Intro, Outro, Talk Window, dan Lirik lagu aktif — atau ketuk tombol Cue di hasil pencarian.' },
     ];
     let tourIdx = -1;
+    let tourAutoStarted = false;
 
     function maybeShowOnboarding() {
+      if (tourAutoStarted || tourIdx >= 0) return;
       if (!localStorage.getItem('castdeck_mobile_tour_v2')) {
+        tourAutoStarted = true;
         setTimeout(() => startTour(false), 350);
       }
     }
 
     function startTour(force) {
-      if (!force && localStorage.getItem('castdeck_mobile_tour_v2')) return;
+      if (!force && (tourIdx >= 0 || localStorage.getItem('castdeck_mobile_tour_v2'))) return;
+      tourAutoStarted = true;
       tourIdx = 0;
       renderTourStep();
     }
