@@ -161,7 +161,9 @@ jobs:
           repo = "${{ github.repository }}"
           curated = f"docs/releases/{tag}.md"
 
-          tags_raw = subprocess.check_output(["git", "tag", "--sort=-v:refname"], text=True).splitlines()
+          tags_raw = subprocess.check_output(
+              ["git", "tag", "--merged", "HEAD", "--sort=-creatordate"], text=True
+          ).splitlines()
           prev_tag = next((t for t in tags_raw if t != tag), "")
 
           if os.path.isfile(curated):

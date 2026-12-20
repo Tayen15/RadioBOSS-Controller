@@ -259,7 +259,7 @@ export async function getRecentReleases(limit = 3): Promise<ReleaseEntry[]> {
         Accept: "application/vnd.github+json",
         "User-Agent": "CastDeck-WebPortal",
       },
-      next: { revalidate: 600 },
+      next: { revalidate: 60 },
     });
 
     if (!res.ok) return fallbackRecentReleases();
@@ -307,7 +307,7 @@ export async function getLatestRelease(): Promise<LatestReleaseInfo> {
         Accept: "application/vnd.github+json",
         "User-Agent": "CastDeck-WebPortal",
       },
-      next: { revalidate: 600 },
+      next: { revalidate: 60 },
     });
 
     if (!res.ok) return fallbackRelease();
