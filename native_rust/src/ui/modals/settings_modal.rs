@@ -80,7 +80,15 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
 
                             for (t, label) in tabs {
                                 let active = app.settings_tab == t;
-                                if sidebar_tab_button(ui, t, label, active).clicked() {
+                                let tab_resp = sidebar_tab_button(ui, t, label, active);
+                                if t == SettingsTab::MobileRemote {
+                                    crate::ui::onboarding::set_tour_rect(
+                                        ui.ctx(),
+                                        crate::ui::onboarding::TARGET_MOBILE_TAB,
+                                        tab_resp.rect,
+                                    );
+                                }
+                                if tab_resp.clicked() {
                                     app.settings_tab = t;
                                     if t == SettingsTab::Storage {
                                         app.send_cmd(AppCommand::RefreshCacheStats);
@@ -366,16 +374,20 @@ fn toggle_row(
 fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     section_label(ui, "Server Web Remote API");
     setting_card(ui, |ui| {
-        ui.label(semibold_text("Host / IP Address", 11.5, TEXT_SECONDARY));
-        ui.add_sized(
-            [ui.available_width(), 30.0],
-            egui::TextEdit::singleline(&mut app.draft_config.radioboss_host),
-        );
+        let host_resp = ui.vertical(|ui| {
+            ui.label(semibold_text("Host / IP Address", 11.5, TEXT_SECONDARY));
+            ui.add_sized(
+                [ui.available_width(), 30.0],
+                egui::TextEdit::singleline(&mut app.draft_config.radioboss_host),
+            );
+        });
         ui.add_space(8.0);
 
         let total_w = ui.available_width();
+        let mut port_rect = host_resp.response.rect;
+        let mut auth_rect = host_resp.response.rect;
         ui.horizontal(|ui| {
-            ui.vertical(|ui| {
+            let p_resp = ui.vertical(|ui| {
                 ui.label(semibold_text("Port", 11.5, TEXT_SECONDARY));
                 let mut port_str = app.draft_config.radioboss_port.to_string();
                 if ui
@@ -387,8 +399,9 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     }
                 }
             });
+            port_rect = host_resp.response.rect.union(p_resp.response.rect);
             ui.add_space(10.0);
-            ui.vertical(|ui| {
+            let a_resp = ui.vertical(|ui| {
                 ui.label(semibold_text("Password Remote Control", 11.5, TEXT_SECONDARY));
                 let pw_w = (total_w - 190.0).max(140.0);
                 ui.horizontal(|ui| {
@@ -404,10 +417,11 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     }
                 });
             });
+            auth_rect = a_resp.response.rect;
         });
 
         ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
+        let test_resp = ui.horizontal_wrapped(|ui| {
             if amber_button(ui, "Tes Koneksi Live").clicked() {
                 let test_cfg = app.draft_config.clone();
                 app.send_cmd(AppCommand::PingRadioBoss(test_cfg));
@@ -421,6 +435,16 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                 ui.label(semibold_text(msg, 11.5, TEXT_PRIMARY));
             }
         });
+        crate::ui::onboarding::set_tour_rect(
+            ui.ctx(),
+            crate::ui::onboarding::TARGET_RB_HOST,
+            port_rect,
+        );
+        crate::ui::onboarding::set_tour_rect(
+            ui.ctx(),
+            crate::ui::onboarding::TARGET_RB_AUTH,
+            auth_rect.union(test_resp.response.rect),
+        );
     });
 
     ui.add_space(12.0);

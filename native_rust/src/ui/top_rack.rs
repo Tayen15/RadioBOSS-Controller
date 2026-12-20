@@ -86,17 +86,26 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         );
         ui.add_space(6.0);
 
-        if slate_button(ui, "Pengaturan").clicked() {
+        let settings_btn = slate_button(ui, "Pengaturan");
+        crate::ui::onboarding::set_tour_rect(
+            ui.ctx(),
+            crate::ui::onboarding::TARGET_TOP_SETTINGS,
+            settings_btn.rect,
+        );
+        if settings_btn.clicked() {
             app.draft_config = app.config.clone();
             app.ping_result = None;
             app.is_settings_open = true;
             app.send_cmd(AppCommand::RefreshCacheStats);
         }
 
-        if slate_button(ui, "Mini")
-            .on_hover_text("Mode Mini Always-on-Top (Ctrl+M)")
-            .clicked()
-        {
+        let mini_btn = slate_button(ui, "Mini").on_hover_text("Mode Mini Always-on-Top (Ctrl+M)");
+        crate::ui::onboarding::set_tour_rect(
+            ui.ctx(),
+            crate::ui::onboarding::TARGET_TOP_MINI,
+            mini_btn.rect,
+        );
+        if mini_btn.clicked() {
             let ctx = ui.ctx().clone();
             app.toggle_mini_mode(&ctx);
         }

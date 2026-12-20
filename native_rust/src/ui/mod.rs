@@ -1,6 +1,7 @@
 pub mod cue_deck;
 pub mod discovery_deck;
 pub mod modals;
+pub mod onboarding;
 pub mod playlist_sets;
 pub mod queue_monitor;
 pub mod recommendations;

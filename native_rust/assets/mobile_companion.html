@@ -93,12 +93,35 @@
     }
     #previewSeek { width: 100%; accent-color: var(--amber); margin-top: 6px; height: 4px; }
     .cue-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 8px; line-height: 1.55; font-size: 13.5px; white-space: pre-wrap; }
+    #tourRing {
+      position: fixed; z-index: 90; border-radius: 12px;
+      border: 2px solid var(--amber);
+      box-shadow: 0 0 0 9999px rgba(6, 6, 10, 0.78), 0 0 24px rgba(245, 158, 11, 0.45);
+      pointer-events: none; transition: all 0.28s cubic-bezier(.22,1,.36,1);
+    }
+    #tourCard {
+      position: fixed; z-index: 95; left: 14px; right: 14px; max-width: 420px; margin: 0 auto;
+      background: #14141a; border: 1.5px solid var(--amber); border-radius: 14px;
+      padding: 14px 16px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7);
+      transition: top 0.25s ease, bottom 0.25s ease;
+    }
+    .tour-dots { display: flex; gap: 5px; margin: 10px 0; }
+    .tour-dot { height: 5px; width: 6px; border-radius: 99px; background: #3f3f46; }
+    .tour-dot.active { width: 18px; background: var(--amber); }
+    .tour-dot.done { background: #a16207; }
+    #tourHelpBtn {
+      background: var(--elev); color: var(--muted); border: 1px solid var(--border);
+      width: 24px; height: 24px; border-radius: 99px; font-weight: 700; font-size: 12px; cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand"><span id="wsDot" class="dot"></span> CastDeck Mobile</div>
-    <span id="rbBadge" class="pill">Menghubungkan...</span>
+    <div class="row" style="gap:6px;">
+      <span id="rbBadge" class="pill">Menghubungkan...</span>
+      <button id="tourHelpBtn" onclick="startTour(true)" title="Panduan Interaktif">?</button>
+    </div>
   </header>
 
   <main>
@@ -110,19 +133,6 @@
         <input id="pinInput" type="text" inputmode="numeric" placeholder="PIN 6 digit..." />
         <button class="btn amber" onclick="savePin()">Masuk</button>
       </div>
-    </section>
-
-    <!-- First-Time Tutorial Card -->
-    <section id="onboardingCard" class="card hidden" style="border-color:rgba(245,158,11,.5);background:linear-gradient(135deg,#1b1710 0%,#121216 100%);">
-      <div class="between">
-        <span class="title" style="font-size:14px;color:var(--amber);">Selamat Datang di CastDeck Mobile</span>
-        <button class="btn sm" onclick="dismissOnboarding()">Mengerti</button>
-      </div>
-      <p class="sub" style="margin-top:8px;line-height:1.5;">
-        • <b>On-Air</b>: Pantau lagu aktif &amp; kendalikan siaran real-time.<br/>
-        • <b>Cari</b>: Putar pratinjau cepat (dock bawah), buka <b>Cue</b>, atau kirim langsung ke RadioBOSS.<br/>
-        • <b>Set &amp; Cue</b>: Akses koleksi playlist studio &amp; naskah intro/outro penyiar.
-      </p>
     </section>
 
     <!-- Tab 1: On-Air -->
@@ -217,6 +227,22 @@
     <button onclick="switchTab('tabCue', this)">Cue</button>
   </nav>
   <div id="toast"></div>
+
+  <!-- Interactive CSS Spotlight Tour -->
+  <div id="tourRing" class="hidden"></div>
+  <div id="tourCard" class="hidden">
+    <div class="between">
+      <span id="tourStepLabel" class="sub" style="font-family:monospace;color:var(--amber);font-weight:700;">Langkah 1/5</span>
+      <button class="btn sm" onclick="endTour()" style="padding:3px 8px;font-size:11px;">Lewati</button>
+    </div>
+    <div id="tourTitle" class="title" style="font-size:15px;margin-top:4px;"></div>
+    <p id="tourBody" class="sub" style="margin-top:6px;line-height:1.5;color:var(--text);font-size:12.5px;"></p>
+    <div id="tourDots" class="tour-dots"></div>
+    <div class="between" style="margin-top:4px;">
+      <button id="tourPrevBtn" class="btn sm" onclick="tourStep(-1)">Kembali</button>
+      <button id="tourNextBtn" class="btn sm amber" onclick="tourStep(1)">Lanjut</button>
+    </div>
+  </div>
 
   <script>
     const qs = new URLSearchParams(location.search);
@@ -319,15 +345,86 @@
       renderSearchTracks();
     }
 
-    function dismissOnboarding() {
-      localStorage.setItem('castdeck_mobile_onboarded', '1');
-      document.getElementById('onboardingCard').classList.add('hidden');
-    }
+    const TOUR_STEPS = [
+      { tab: 'tabOnAir', sel: '#npBanner', label: 'Langkah 1/5', title: 'Pantau Lagu On-Air', body: 'Kartu ini menampilkan status RadioBOSS, durasi berjalan, dan sampul lagu yang sedang mengudara secara real-time.' },
+      { tab: 'tabOnAir', sel: '#transportBox', fallback: '#tabLabel', label: 'Langkah 2/5', title: 'Kontrol Siaran Langsung', body: 'Tekan Putar, Jeda, Lewati, atau Stop langsung dari HP. Jika PC mengaktifkan Mode Produser, tombol ini terkunci otomatis.' },
+      { tab: 'tabSearch', sel: '#searchInput', label: 'Langkah 3/5', title: 'Cari, Pratinjau & Kirim Lagu', body: 'Cari lagu apa pun, dengarkan pratinjau lewat dock di atas navigasi bawah, lalu tekan Next atau +Antre untuk mengirim ke RadioBOSS.' },
+      { tab: 'tabSets', sel: '#bottomNav button:nth-child(3)', label: 'Langkah 4/5', title: 'Koleksi Set Playlist', body: 'Buka tab Set untuk memilih daftar lagu studio yang sudah disusun di PC CastDeck dan kirimkan dengan sekali ketuk.' },
+      { tab: 'tabCue', sel: '#bottomNav button:nth-child(4)', label: 'Langkah 5/5', title: 'Lembar Cue & Lirik Penyiar', body: 'Tab Cue memuat otomatis naskah Intro, Outro, Talk Window, dan Lirik lagu aktif — atau ketuk tombol Cue di hasil pencarian.' },
+    ];
+    let tourIdx = -1;
 
     function maybeShowOnboarding() {
-      if (!localStorage.getItem('castdeck_mobile_onboarded')) {
-        document.getElementById('onboardingCard').classList.remove('hidden');
+      if (!localStorage.getItem('castdeck_mobile_tour_v2')) {
+        setTimeout(() => startTour(false), 350);
       }
+    }
+
+    function startTour(force) {
+      if (!force && localStorage.getItem('castdeck_mobile_tour_v2')) return;
+      tourIdx = 0;
+      renderTourStep();
+    }
+
+    function endTour() {
+      tourIdx = -1;
+      localStorage.setItem('castdeck_mobile_tour_v2', '1');
+      document.getElementById('tourRing').classList.add('hidden');
+      document.getElementById('tourCard').classList.add('hidden');
+    }
+
+    function tourStep(delta) {
+      const next = tourIdx + delta;
+      if (next >= TOUR_STEPS.length) { endTour(); return; }
+      if (next < 0) return;
+      tourIdx = next;
+      renderTourStep();
+    }
+
+    function renderTourStep() {
+      if (tourIdx < 0 || tourIdx >= TOUR_STEPS.length) return;
+      const st = TOUR_STEPS[tourIdx];
+      const navBtns = document.querySelectorAll('#bottomNav button');
+      const tabIdx = ['tabOnAir','tabSearch','tabSets','tabCue'].indexOf(st.tab);
+      if (tabIdx >= 0) switchTab(st.tab, navBtns[tabIdx]);
+
+      setTimeout(() => {
+        let el = document.querySelector(st.sel);
+        if ((!el || el.offsetParent === null) && st.fallback) el = document.querySelector(st.fallback);
+        const ring = document.getElementById('tourRing');
+        const card = document.getElementById('tourCard');
+        document.getElementById('tourStepLabel').textContent = st.label;
+        document.getElementById('tourTitle').textContent = st.title;
+        document.getElementById('tourBody').textContent = st.body;
+        document.getElementById('tourPrevBtn').style.visibility = tourIdx === 0 ? 'hidden' : 'visible';
+        document.getElementById('tourNextBtn').textContent = tourIdx === TOUR_STEPS.length - 1 ? 'Selesai' : 'Lanjut';
+        document.getElementById('tourDots').innerHTML = TOUR_STEPS.map((_, i) =>
+          `<span class="tour-dot ${i === tourIdx ? 'active' : i < tourIdx ? 'done' : ''}"></span>`
+        ).join('');
+
+        if (el) {
+          const r = el.getBoundingClientRect();
+          ring.style.left = Math.max(4, r.left - 5) + 'px';
+          ring.style.top = Math.max(4, r.top - 5) + 'px';
+          ring.style.width = Math.min(window.innerWidth - 8, r.width + 10) + 'px';
+          ring.style.height = (r.height + 10) + 'px';
+          ring.classList.remove('hidden');
+
+          const placeAbove = r.bottom + 210 > window.innerHeight;
+          if (placeAbove) {
+            card.style.top = 'auto';
+            card.style.bottom = Math.max(76, window.innerHeight - r.top + 14) + 'px';
+          } else {
+            card.style.bottom = 'auto';
+            card.style.top = Math.min(window.innerHeight - 210, r.bottom + 14) + 'px';
+          }
+        } else {
+          ring.classList.add('hidden');
+          card.style.top = '30%';
+          card.style.bottom = 'auto';
+        }
+        card.classList.remove('hidden');
+      }, 90);
     }
 
     function renderSearchTracks() {

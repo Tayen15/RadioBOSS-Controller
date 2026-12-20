@@ -35,6 +35,11 @@ pub fn render_discovery_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                 egui::TextEdit::singleline(&mut app.omnibox_input)
                     .hint_text("Cari lagu atau tempel tautan YouTube..."),
             );
+            crate::ui::onboarding::set_tour_rect(
+                ui.ctx(),
+                crate::ui::onboarding::TARGET_OMNIBOX,
+                edit_resp.rect,
+            );
             let focus_id = egui::Id::unique("rcb_focus_omnibox");
             if ui
                 .ctx()
