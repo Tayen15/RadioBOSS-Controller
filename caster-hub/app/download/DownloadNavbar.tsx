@@ -1,10 +1,56 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 interface DownloadNavbarProps {
   version: string;
 }
 
+const NAV_ITEMS = [
+  { id: "demo", label: "Demo" },
+  { id: "fitur", label: "Fitur" },
+  { id: "panduan", label: "Panduan" },
+  { id: "whats-new", label: "What's New" },
+];
+
 export function DownloadNavbar({ version }: DownloadNavbarProps) {
+  const [progress, setProgress] = useState(0);
+  const [activeId, setActiveId] = useState("demo");
+
+  useEffect(() => {
+    let rafId = 0;
+
+    const update = () => {
+      rafId = 0;
+      const doc = document.documentElement;
+      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+      setProgress(Math.min(1, Math.max(0, window.scrollY / maxScroll)));
+
+      let current = "demo";
+      for (const item of NAV_ITEMS) {
+        const el = document.getElementById(item.id);
+        if (el && el.getBoundingClientRect().top <= window.innerHeight * 0.42) {
+          current = item.id;
+        }
+      }
+      setActiveId(current);
+    };
+
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
+
   return (
     <header className="sticky top-0 z-50 border-b border-borderLine/80 bg-carbon/85 backdrop-blur-md">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -27,16 +73,21 @@ export function DownloadNavbar({ version }: DownloadNavbarProps) {
           </div>
         </Link>
 
-        <nav className="hidden md:flex items-center gap-7 text-sm text-zinc-400">
-          <a href="#demo" className="hover:text-white transition-colors">
-            Demo Interaktif
-          </a>
-          <a href="#fitur" className="hover:text-white transition-colors">
-            Kemampuan
-          </a>
-          <a href="#panduan" className="hover:text-white transition-colors">
-            Panduan Setup
-          </a>
+        <nav className="hidden md:flex items-center gap-6 text-sm">
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeId === item.id;
+            return (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className={`transition-colors ${
+                  isActive ? "text-amberSignal font-semibold" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                {item.label}
+              </a>
+            );
+          })}
         </nav>
 
         <div className="flex items-center gap-2.5">
@@ -61,6 +112,14 @@ export function DownloadNavbar({ version }: DownloadNavbarProps) {
             </svg>
           </Link>
         </div>
+      </div>
+
+      {/* Scroll reading progress bar (GPU composited scaleX) */}
+      <div className="h-[2px] w-full bg-transparent overflow-hidden">
+        <div
+          style={{ transform: `scaleX(${progress})` }}
+          className="h-full w-full bg-amberSignal origin-left"
+        />
       </div>
     </header>
   );
