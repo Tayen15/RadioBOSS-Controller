@@ -128,7 +128,76 @@ fn render_up_next_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     }
 
     let list = app.recommendations.clone();
-    render_rec_track_list(ui, app, &list, "upnext_list");
+    if let Some(hero) = list.first() {
+        render_featured_rec_banner(ui, app, hero);
+        ui.add_space(8.0);
+    }
+    let rest = if list.len() > 1 { &list[1..] } else { &list[..] };
+    render_rec_track_list(ui, app, rest, "upnext_list");
+}
+
+fn render_featured_rec_banner(ui: &mut egui::Ui, app: &mut RadioCasterApp, track: &TrackItem) {
+    let banner_resp = egui::Frame::NONE
+        .fill(eframe::egui::Color32::from_rgb(24, 21, 16))
+        .stroke(Stroke::new(1.0, eframe::egui::Color32::from_rgba_unmultiplied(245, 158, 11, 110)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(ref thumb) = track.thumbnail_url {
+                    ui.add(
+                        egui::Image::from_uri(thumb)
+                            .fit_to_exact_size(egui::vec2(54.0, 54.0))
+                            .corner_radius(CornerRadius::same(8)),
+                    );
+                } else {
+                    lcd_frame()
+                        .inner_margin(Margin::same(0))
+                        .show(ui, |ui| {
+                            ui.allocate_exact_size(egui::vec2(54.0, 54.0), egui::Sense::hover());
+                        });
+                }
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.set_max_width((ui.available_width() - 175.0).max(120.0));
+                    ui.label(mono_text("Rekomendasi Pilihan", 10.0, AMBER_PRIMARY));
+                    ui.add(
+                        egui::Label::new(bold_text(&track.title, 13.5, TEXT_PRIMARY)).truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(semibold_text(
+                            format!("{} • {}", track.artists_joined(), track.display_duration()),
+                            11.5,
+                            TEXT_SECONDARY,
+                        ))
+                        .truncate(),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if amber_button(ui, "Next").clicked() {
+                        app.send_cmd(AppCommand::QueueTrack {
+                            track: track.clone(),
+                            pos: -2,
+                            use_cache: true,
+                            target_tab: app.active_tab.clone(),
+                            skip_repeat_check: false,
+                        });
+                    }
+                    if slate_button(ui, "Muat").clicked() {
+                        app.select_track(track.clone());
+                    }
+                });
+            });
+        })
+        .response;
+    let interacted = banner_resp
+        .interact(egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    crate::ui::discovery_deck::track_context_menu(&interacted, app, track);
+    if interacted.clicked() {
+        app.select_track(track.clone());
+    }
 }
 
 fn render_artist_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
@@ -536,49 +605,56 @@ fn render_rec_track_list(
     ui: &mut egui::Ui,
     app: &mut RadioCasterApp,
     tracks: &[TrackItem],
-    scroll_id: &str,
+    _scroll_id: &str,
 ) {
-    egui::ScrollArea::vertical()
-        .id_salt(scroll_id)
-        .max_height(265.0)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            for (i, t) in tracks.iter().enumerate() {
-                let is_sel = app
-                    .selected_track
-                    .as_ref()
-                    .map(|s| s.video_id == t.video_id)
-                    .unwrap_or(false);
-                let row = list_row_frame(is_sel).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(mono_text(format!("{:02}", i + 1), 11.5, TEXT_MUTED));
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.set_max_width((ui.available_width() - 210.0).max(100.0));
-                            ui.add(
-                                egui::Label::new(semibold_text(&t.title, 12.5, TEXT_PRIMARY))
-                                    .truncate(),
-                            );
-                            ui.add(
-                                egui::Label::new(semibold_text(
-                                    format!("{} • {}", t.artists_joined(), t.display_duration()),
-                                    11.0,
-                                    TEXT_SECONDARY,
-                                ))
-                                .truncate(),
-                            );
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            render_quick_row_actions(ui, app, t);
-                        });
-                    });
-                });
-                if row.response.interact(egui::Sense::click()).clicked() {
-                    app.select_track(t.clone());
+    // Render directly inside outer zone2_scroll so recommendations never trap in a 1-row nested box.
+    for (i, t) in tracks.iter().enumerate() {
+        let is_sel = app
+            .selected_track
+            .as_ref()
+            .map(|s| s.video_id == t.video_id)
+            .unwrap_or(false);
+        let row = list_row_frame(is_sel).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(mono_text(format!("{:02}", i + 1), 11.5, TEXT_MUTED));
+                if let Some(ref thumb) = t.thumbnail_url {
+                    ui.add(
+                        egui::Image::from_uri(thumb)
+                            .fit_to_exact_size(egui::vec2(34.0, 34.0))
+                            .corner_radius(CornerRadius::same(6)),
+                    );
                 }
-                ui.add_space(4.0);
-            }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.set_max_width((ui.available_width() - 210.0).max(100.0));
+                    ui.add(
+                        egui::Label::new(semibold_text(&t.title, 12.5, TEXT_PRIMARY))
+                            .truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(semibold_text(
+                            format!("{} • {}", t.artists_joined(), t.display_duration()),
+                            11.0,
+                            TEXT_SECONDARY,
+                        ))
+                        .truncate(),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    render_quick_row_actions(ui, app, t);
+                });
+            });
         });
+        let interacted = row
+            .response
+            .interact(egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        crate::ui::discovery_deck::track_context_menu(&interacted, app, t);
+        if interacted.clicked() {
+            app.select_track(t.clone());
+        }
+        ui.add_space(4.0);
+    }
 }
 
 fn render_quick_row_actions(ui: &mut egui::Ui, app: &mut RadioCasterApp, track: &TrackItem) {

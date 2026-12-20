@@ -48,10 +48,10 @@ pub fn render_toasts(ctx: &egui::Context, toasts: &mut Vec<ToastItem>) {
     let visible: Vec<_> = toasts.iter().rev().take(2).cloned().collect();
 
     egui::Area::new(egui::Id::unique("studio_toast_overlay"))
-        .anchor(Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -16.0))
+        .anchor(Align2::RIGHT_TOP, egui::vec2(-16.0, 62.0))
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                 for toast in visible.iter() {
                     let ttl = if toast.is_error { 3.5_f32 } else { 2.2_f32 };
                     let age = toast.created_at.elapsed().as_secs_f32();

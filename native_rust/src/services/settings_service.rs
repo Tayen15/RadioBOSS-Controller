@@ -16,12 +16,14 @@ pub struct SettingsService {
 impl SettingsService {
     pub fn new(db: DatabaseService) -> Self {
         let mut loaded = Self::load_initial(&db);
-        // Auto-migrate legacy Vercel URL to official custom domain
+        // Auto-migrate legacy Vercel / rcb.oktaa.my.id URL to official CasterHub domain
         let mut migrated = false;
-        if loaded.casterhub_url == "https://radio-boss-controller.vercel.app"
-            || loaded.casterhub_url.trim().is_empty()
+        let cur_url = loaded.casterhub_url.trim().trim_end_matches('/');
+        if cur_url.is_empty()
+            || cur_url == "https://radio-boss-controller.vercel.app"
+            || cur_url == "https://rcb.oktaa.my.id"
         {
-            loaded.casterhub_url = "https://rcb.oktaa.my.id".to_string();
+            loaded.casterhub_url = "https://casterhub.oktaa.my.id".to_string();
             migrated = true;
         }
 
@@ -114,7 +116,7 @@ mod tests {
         let loaded = svc.get_config();
         assert_eq!(loaded.radioboss_host, "http://192.168.1.50");
         assert_eq!(loaded.radioboss_port, 9001);
-        assert_eq!(loaded.casterhub_url, "https://rcb.oktaa.my.id");
+        assert_eq!(loaded.casterhub_url, "https://casterhub.oktaa.my.id");
         assert_eq!(loaded.custom_cache_dir, "");
 
         let _ = fs::remove_dir_all(&tmp);

@@ -15,7 +15,7 @@ use crate::models::APP_VERSION;
 use crate::services::db_service::DatabaseService;
 use crate::services::settings_service::SettingsService;
 
-const DEFAULT_CASTERHUB_URL: &str = "https://rcb.oktaa.my.id";
+const DEFAULT_CASTERHUB_URL: &str = "https://casterhub.oktaa.my.id";
 
 /// Computes the exact same deterministic Zero-PII station hash as `main` (v0.9.4)
 /// so upgraded stations preserve their CasterHub identity and stats seamlessly.

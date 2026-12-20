@@ -1036,31 +1036,91 @@ fn normalize_tokens(s: &str) -> Vec<String> {
         .collect()
 }
 
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a_chars: Vec<char> = a.chars().collect();
+    let b_chars: Vec<char> = b.chars().collect();
+    let m = a_chars.len();
+    let n = b_chars.len();
+    if m == 0 {
+        return n;
+    }
+    if n == 0 {
+        return m;
+    }
+    let mut prev: Vec<usize> = (0..=n).collect();
+    let mut curr = vec![0; n + 1];
+    for i in 1..=m {
+        curr[0] = i;
+        for j in 1..=n {
+            let cost = usize::from(a_chars[i - 1] != b_chars[j - 1]);
+            curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[n]
+}
+
+fn token_matches(query_tok: &str, candidate_tokens: &[String], candidate_joined: &str) -> bool {
+    if candidate_joined.contains(query_tok) {
+        return true;
+    }
+    let q_len = query_tok.chars().count();
+    if q_len < 4 {
+        return false;
+    }
+    let max_dist = if q_len >= 7 { 2 } else { 1 };
+    candidate_tokens.iter().any(|ct| {
+        let c_len = ct.chars().count();
+        c_len.abs_diff(q_len) <= max_dist && edit_distance(query_tok, ct) <= max_dist
+    })
+}
+
 pub fn text_relevance_score(query: &str, track: &TrackItem) -> f32 {
     let q_tokens = normalize_tokens(query);
     if q_tokens.is_empty() {
         return 0.0;
     }
     let q_joined = q_tokens.join(" ");
-    let title_norm = normalize_tokens(&track.title).join(" ");
-    let artist_norm = normalize_tokens(&track.artists_joined()).join(" ");
+    let title_tokens = normalize_tokens(&track.title);
+    let artist_tokens = normalize_tokens(&track.artists_joined());
+    let title_norm = title_tokens.join(" ");
+    let artist_norm = artist_tokens.join(" ");
     let combined = format!("{artist_norm} {title_norm}");
+    let mut all_tokens = title_tokens.clone();
+    all_tokens.extend(artist_tokens.clone());
 
     let mut score = 0.0_f32;
     if title_norm == q_joined {
-        score += 70.0;
+        score += 80.0;
     } else if combined == q_joined || format!("{title_norm} {artist_norm}") == q_joined {
-        score += 75.0;
+        score += 85.0;
     } else if title_norm.starts_with(&q_joined) || combined.contains(&q_joined) {
-        score += 48.0;
+        score += 52.0;
     }
 
     let matched = q_tokens
         .iter()
-        .filter(|tok| title_norm.contains(tok.as_str()) || artist_norm.contains(tok.as_str()))
+        .filter(|tok| token_matches(tok, &all_tokens, &combined))
         .count();
     let ratio = matched as f32 / q_tokens.len() as f32;
-    score += ratio * 42.0;
+    score += ratio * 56.0;
+
+    if ratio >= 0.999 {
+        score += 20.0;
+    } else if ratio < 0.5 {
+        score -= 42.0;
+    }
+
+    // Bonus when artist matches at least one query token alongside title
+    let title_hit = q_tokens
+        .iter()
+        .any(|tok| token_matches(tok, &title_tokens, &title_norm));
+    let artist_hit = q_tokens
+        .iter()
+        .any(|tok| token_matches(tok, &artist_tokens, &artist_norm));
+    if title_hit && artist_hit {
+        score += 18.0;
+    }
 
     score
 }
@@ -1092,14 +1152,15 @@ pub fn score_search_candidate(
     }
 
     if is_official {
-        score += 10.0;
+        score += 28.0;
     }
 
     let q_lower = query.to_lowercase();
     let t_lower = track.title.to_lowercase();
+    let a_lower = track.artists_joined().to_lowercase();
     if let Some(dur) = track.duration_seconds {
         if dur > 0 && dur < 60 && !q_lower.contains("short") && !q_lower.contains("jingle") {
-            score -= 30.0;
+            score -= 35.0;
         }
     }
     let noise_terms = [
@@ -1113,10 +1174,28 @@ pub fn score_search_candidate(
         "reaction",
         "8d audio",
         "tutorial",
+        "backing track",
+        "without piano",
+        "without vocal",
+        "drumless",
+        "instrumental",
+        "remix",
+        "cover",
+        "tribute",
+        "acoustic",
+        "live on",
+        "live at",
+        "live session",
+        "piano version",
+        "guitar version",
+        "acapella",
+        "mashup",
+        "parody",
+        "loop",
     ];
     for term in noise_terms {
-        if t_lower.contains(term) && !q_lower.contains(term) {
-            score -= 28.0;
+        if (t_lower.contains(term) || a_lower.contains(term)) && !q_lower.contains(term) {
+            score -= 40.0;
         }
     }
 
@@ -1151,6 +1230,35 @@ mod tests {
         let s_a = score_search_candidate("the cure", &track_a, true, &affinity, &artists, &plays);
         let s_b = score_search_candidate("the cure", &track_b, false, &affinity, &artists, &plays);
         assert!(s_a > s_b + 50.0);
+
+        // Typo tolerance ("artic" -> "arctic") & remix/cover/backing track suppression
+        let secret_official = TrackItem {
+            video_id: "vid_secret_orig".into(),
+            title: "Secret Door".into(),
+            artists: vec!["Arctic Monkeys".into()],
+            duration_seconds: Some(223),
+            ..Default::default()
+        };
+        let secret_remix = TrackItem {
+            video_id: "vid_secret_remix".into(),
+            title: "Secret Door (Remix)".into(),
+            artists: vec!["Arctic Monkeys".into()],
+            duration_seconds: Some(210),
+            ..Default::default()
+        };
+        let unrelated = TrackItem {
+            video_id: "vid_adele".into(),
+            title: "Make You Feel My Love".into(),
+            artists: vec!["Adele".into()],
+            duration_seconds: Some(213),
+            ..Default::default()
+        };
+        let empty = HashMap::new();
+        let sc_orig = score_search_candidate("secret door artic monkeys", &secret_official, true, &empty, &empty, &plays);
+        let sc_remix = score_search_candidate("secret door artic monkeys", &secret_remix, false, &empty, &empty, &plays);
+        let sc_unrel = score_search_candidate("secret door artic monkeys", &unrelated, true, &empty, &empty, &plays);
+        assert!(sc_orig > sc_remix + 50.0);
+        assert!(sc_orig > sc_unrel + 100.0);
     }
 
     #[test]

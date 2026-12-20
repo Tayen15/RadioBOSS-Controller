@@ -69,9 +69,10 @@ pub fn render_discovery_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         if !app.search_results.is_empty() {
             ui.add_space(8.0);
             let results = app.search_results.clone();
+            let max_h = (ui.ctx().content_rect().height() * 0.36).clamp(190.0, 310.0);
             egui::ScrollArea::vertical()
                 .id_salt("search_results_list")
-                .max_height(275.0)
+                .max_height(max_h)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for (idx, track) in results.iter().enumerate() {
@@ -243,11 +244,11 @@ pub fn render_tracklist_row(
         })
         .response;
 
-    if row_resp
+    let interacted = row_resp
         .interact(egui::Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-    {
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    track_context_menu(&interacted, app, track);
+    if interacted.clicked() {
         if !app.last_search_query.is_empty() {
             app.send_cmd(AppCommand::RecordSearchSelection {
                 query: app.last_search_query.clone(),
@@ -256,4 +257,59 @@ pub fn render_tracklist_row(
         }
         app.select_track(track.clone());
     }
+}
+
+/// Reusable right-click context menu for song rows across Search and Recommendations.
+pub fn track_context_menu(resp: &egui::Response, app: &mut RadioCasterApp, track: &TrackItem) {
+    resp.context_menu(|ui| {
+        ui.set_min_width(185.0);
+        if ui.button("Muat ke Deck Persiapan").clicked() {
+            app.select_track(track.clone());
+            ui.close();
+        }
+        if ui.button("Putar Berikutnya (Next)").clicked() {
+            app.send_cmd(AppCommand::QueueTrack {
+                track: track.clone(),
+                pos: -2,
+                use_cache: true,
+                target_tab: app.active_tab.clone(),
+                skip_repeat_check: false,
+            });
+            ui.close();
+        }
+        if ui.button("Tambah ke Antrean (Bawah)").clicked() {
+            app.send_cmd(AppCommand::QueueTrack {
+                track: track.clone(),
+                pos: -1,
+                use_cache: true,
+                target_tab: app.active_tab.clone(),
+                skip_repeat_check: false,
+            });
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Pratinjau Audio").clicked() {
+            app.send_cmd(AppCommand::StartAudioPreview(track.clone()));
+            ui.close();
+        }
+        if ui.button("Lihat Cue & Lirik").clicked() {
+            app.select_track(track.clone());
+            app.is_lyrics_open = true;
+            app.lyrics_modal_tab = crate::app::LyricsModalTab::CueSheet;
+            ui.close();
+        }
+        if ui.button("Tambah ke Set Playlist").clicked() {
+            app.add_to_set_picker_track = Some(track.clone());
+            app.send_cmd(AppCommand::LoadPlaylistSets);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Salin Judul & Artis").clicked() {
+            let text = format!("{} - {}", track.artists_joined(), track.title);
+            ui.ctx().copy_text(text);
+            app.toasts
+                .push(crate::ui::toast::ToastItem::success("Judul & artis disalin ke clipboard"));
+            ui.close();
+        }
+    });
 }

@@ -74,6 +74,48 @@ pub fn configure_studio_theme(ctx: &egui::Context) {
         .families
         .insert(FontFamily::Name("bold".into()), vec!["jakarta_bold".into()]);
 
+    // Load OS multilingual/CJK fallback fonts so Chinese, Japanese, Korean, Thai, etc. render crisply.
+    #[cfg(target_os = "windows")]
+    let fallback_candidates: &[(&str, &str)] = &[
+        ("sys_cjk_sc", r"C:\Windows\Fonts\msyh.ttc"),
+        ("sys_cjk_jp", r"C:\Windows\Fonts\YuGothR.ttc"),
+        ("sys_cjk_jp_old", r"C:\Windows\Fonts\msgothic.ttc"),
+        ("sys_cjk_kr", r"C:\Windows\Fonts\malgun.ttf"),
+        ("sys_indic", r"C:\Windows\Fonts\Nirmala.ttf"),
+        ("sys_sym", r"C:\Windows\Fonts\seguiemj.ttf"),
+    ];
+    #[cfg(not(target_os = "windows"))]
+    let fallback_candidates: &[(&str, &str)] = &[
+        ("sys_cjk_noto", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+        ("sys_cjk_noto2", "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
+        ("sys_cjk_jp", "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf"),
+        ("sys_cjk_kr", "/usr/share/fonts/opentype/noto/NotoSansKR-Regular.otf"),
+        ("sys_cjk_wqy", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+    ];
+
+    let mut loaded_fallbacks = Vec::new();
+    for (name, path) in fallback_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert((*name).to_owned(), FontData::from_owned(bytes).into());
+            loaded_fallbacks.push((*name).to_owned());
+        }
+    }
+    for fam in [
+        FontFamily::Proportional,
+        FontFamily::Monospace,
+        FontFamily::Name("semibold".into()),
+        FontFamily::Name("bold".into()),
+    ] {
+        let list = fonts.families.entry(fam).or_default();
+        for fb in &loaded_fallbacks {
+            if !list.contains(fb) {
+                list.push(fb.clone());
+            }
+        }
+    }
+
     ctx.set_fonts(fonts);
 
     let mut visuals = Visuals::dark();

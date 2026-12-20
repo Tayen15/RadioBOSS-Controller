@@ -1080,9 +1080,19 @@ async fn execute_queue(
             .get_reachable_stream_url(cfg, &track.video_id)
     };
 
-    // 4. Smart Play Next position routing (-2 if playing, 1 if stopped)
+    // 4. Smart Play Next position routing:
+    // Compute exact index right after the currently playing track when known; otherwise fallback to -2 (playing) or 1 (stopped).
     let effective_pos = if pos == 1 || pos == -2 {
-        if is_playing_flag.load(Ordering::Relaxed) {
+        let playing_pos = {
+            let guard = playlist_cache.lock().unwrap();
+            guard
+                .iter()
+                .find(|item| item.is_playing)
+                .map(|item| item.index as i32 + 1)
+        };
+        if let Some(next_idx) = playing_pos {
+            next_idx
+        } else if is_playing_flag.load(Ordering::Relaxed) {
             -2
         } else {
             1

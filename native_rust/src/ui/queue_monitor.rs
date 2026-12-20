@@ -96,11 +96,7 @@ fn render_live_playlist(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         }
 
         let tracks = app.playlist_tracks.clone();
-        egui::ScrollArea::vertical()
-            .id_salt("rb_live_playlist_scroll")
-            .max_height(280.0)
-            .show(ui, |ui| {
-                for item in tracks {
+        for item in tracks {
                     let bg = if item.is_playing {
                         Color32::from_rgba_unmultiplied(245, 158, 11, 24)
                     } else {
@@ -161,8 +157,7 @@ fn render_live_playlist(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                             });
                         });
                     ui.add_space(4.0);
-                }
-            });
+        }
     });
 }
 
@@ -188,11 +183,7 @@ fn render_dispatch_history(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         }
 
         let hist = app.history.clone();
-        egui::ScrollArea::vertical()
-            .id_salt("dispatch_history_scroll")
-            .max_height(280.0)
-            .show(ui, |ui| {
-                for h in hist {
+        for h in hist {
                     let is_next = h.pos == 1 || h.pos == -2;
                     let is_ok = h.status == "success";
                     lcd_frame().inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
@@ -246,8 +237,7 @@ fn render_dispatch_history(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                         });
                     });
                     ui.add_space(4.0);
-                }
-            });
+        }
     });
 }
 

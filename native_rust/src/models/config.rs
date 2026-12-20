@@ -83,6 +83,7 @@ pub struct AppConfig {
     pub enable_mobile_companion: bool,
     pub mobile_access_pin: String,
     pub mobile_allow_transport: bool,
+    pub has_completed_onboarding: bool,
 }
 
 impl Default for AppConfig {
@@ -102,7 +103,7 @@ impl Default for AppConfig {
             audio_quality: "320k".to_string(),
             target_playlist_tab: String::new(),
             available_playlist_tabs: Vec::new(),
-            casterhub_url: "https://rcb.oktaa.my.id".to_string(),
+            casterhub_url: "https://casterhub.oktaa.my.id".to_string(),
             enable_telemetry: true,
             station_public_name: String::new(),
             enable_crowd_metadata: true,
@@ -112,6 +113,7 @@ impl Default for AppConfig {
             enable_mobile_companion: false,
             mobile_access_pin: "246810".to_string(),
             mobile_allow_transport: true,
+            has_completed_onboarding: false,
         }
     }
 }

@@ -28,6 +28,7 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
 
     let was_open = ctx.data(|d| d.get_temp::<bool>(just_opened_id).unwrap_or(false));
     let mut is_open = app.is_settings_open;
+    let win_h = (ctx.content_rect().height() - 48.0).clamp(440.0, 560.0);
     let mut win = egui::Window::new("Pengaturan")
         .id(egui::Id::unique("rcb_settings_dialog_v2"))
         .open(&mut is_open)
@@ -36,16 +37,16 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
         .resizable(false)
         .movable(true)
         .frame(split_dialog_frame())
-        .fixed_size(egui::vec2(760.0, 560.0));
+        .fixed_size(egui::vec2(760.0, win_h));
 
     if !was_open {
-        let center = ctx.content_rect().center() - egui::vec2(380.0, 280.0);
+        let center = ctx.content_rect().center() - egui::vec2(380.0, win_h * 0.5);
         win = win.current_pos(center);
         ctx.data_mut(|d| d.insert_temp(just_opened_id, true));
     }
 
     win.show(ctx, |ui| {
-            let total_h = 560.0_f32;
+            let total_h = win_h;
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
 
@@ -131,7 +132,7 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
 
                             egui::ScrollArea::vertical()
                                 .id_salt("settings_content_scroll")
-                                .max_height(472.0)
+                                .max_height((win_h - 88.0).max(320.0))
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     ui.set_width((pane_w - 14.0).max(320.0));
@@ -989,6 +990,11 @@ fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     }
                 } else if slate_button(ui, "Cek Pembaruan").clicked() {
                     app.send_cmd(AppCommand::CheckForUpdates { manual: true });
+                }
+                if slate_button(ui, "Panduan Cepat").clicked() {
+                    app.is_settings_open = false;
+                    app.onboarding_step = 0;
+                    app.is_onboarding_open = true;
                 }
             });
         });

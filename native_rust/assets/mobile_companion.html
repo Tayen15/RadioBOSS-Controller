@@ -112,22 +112,40 @@
       </div>
     </section>
 
+    <!-- First-Time Tutorial Card -->
+    <section id="onboardingCard" class="card hidden" style="border-color:rgba(245,158,11,.5);background:linear-gradient(135deg,#1b1710 0%,#121216 100%);">
+      <div class="between">
+        <span class="title" style="font-size:14px;color:var(--amber);">Selamat Datang di CastDeck Mobile</span>
+        <button class="btn sm" onclick="dismissOnboarding()">Mengerti</button>
+      </div>
+      <p class="sub" style="margin-top:8px;line-height:1.5;">
+        • <b>On-Air</b>: Pantau lagu aktif &amp; kendalikan siaran real-time.<br/>
+        • <b>Cari</b>: Putar pratinjau cepat (dock bawah), buka <b>Cue</b>, atau kirim langsung ke RadioBOSS.<br/>
+        • <b>Set &amp; Cue</b>: Akses koleksi playlist studio &amp; naskah intro/outro penyiar.
+      </p>
+    </section>
+
     <!-- Tab 1: On-Air -->
     <section id="tabOnAir" class="hidden">
-      <div class="card">
-        <div class="between">
-          <span id="npStatus" class="pill">STANDBY</span>
-          <span id="npTime" class="sub" style="font-family:monospace;color:var(--amber)">00:00 / 00:00</span>
+      <div class="card" style="overflow:hidden;padding:0;">
+        <div id="npBanner" style="height:108px;background:linear-gradient(135deg,#1c1610 0%,#121216 55%,#1b202b 100%);position:relative;display:flex;align-items:flex-end;padding:12px 14px;border-bottom:1px solid var(--border);">
+          <img id="npBannerImg" alt="" class="hidden" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.38;" />
+          <div style="position:relative;z-index:2;width:100%;display:flex;justify-content:space-between;align-items:center;">
+            <span id="npStatus" class="pill">STANDBY</span>
+            <span id="npTime" class="sub" style="font-family:monospace;color:var(--amber);background:rgba(9,9,11,.72);padding:3px 8px;border-radius:999px;">00:00 / 00:00</span>
+          </div>
         </div>
-        <h2 id="npTitle" class="title" style="margin-top:10px;">Belum ada lagu diputar</h2>
-        <div class="bar-bg"><div id="npBar" class="bar-fill"></div></div>
-        <div id="transportBox" class="grid4">
-          <button class="btn amber" onclick="sendTransport('play')">Putar</button>
-          <button class="btn" onclick="sendTransport('pause')">Jeda</button>
-          <button class="btn" onclick="sendTransport('next')">Lewati</button>
-          <button class="btn danger" onclick="confirmStop()">Stop</button>
+        <div style="padding:14px;">
+          <h2 id="npTitle" class="title">Belum ada lagu diputar</h2>
+          <div class="bar-bg"><div id="npBar" class="bar-fill"></div></div>
+          <div id="transportBox" class="grid4">
+            <button class="btn amber" onclick="sendTransport('play')">Putar</button>
+            <button class="btn" onclick="sendTransport('pause')">Jeda</button>
+            <button class="btn" onclick="sendTransport('next')">Lewati</button>
+            <button class="btn danger" onclick="confirmStop()">Stop</button>
+          </div>
+          <p id="producerNote" class="sub hidden" style="margin-top:10px;">Mode Producer aktif (kontrol transport dikunci di Desktop).</p>
         </div>
-        <p id="producerNote" class="sub hidden" style="margin-top:10px;">Mode Producer aktif (kontrol transport dikunci di Desktop).</p>
       </div>
       <div class="card">
         <div class="between">
@@ -245,6 +263,7 @@
       currentState = st;
       document.getElementById('authView').classList.add('hidden');
       document.getElementById('bottomNav').classList.remove('hidden');
+      maybeShowOnboarding();
       switchTab(currentTab, document.querySelector('#bottomNav button.active'));
 
       const rb = document.getElementById('rbBadge');
@@ -300,13 +319,31 @@
       renderSearchTracks();
     }
 
+    function dismissOnboarding() {
+      localStorage.setItem('castdeck_mobile_onboarded', '1');
+      document.getElementById('onboardingCard').classList.add('hidden');
+    }
+
+    function maybeShowOnboarding() {
+      if (!localStorage.getItem('castdeck_mobile_onboarded')) {
+        document.getElementById('onboardingCard').classList.remove('hidden');
+      }
+    }
+
     function renderSearchTracks() {
       const box = document.getElementById('searchResults');
       const tracks = window._lastTracks || [];
+      if (tracks.length > 0 && tracks[0].thumbnail_url) {
+        const bImg = document.getElementById('npBannerImg');
+        bImg.src = tracks[0].thumbnail_url;
+        bImg.classList.remove('hidden');
+      }
       box.innerHTML = tracks.map((t, i) => {
         const isPrev = previewVideoId && previewVideoId === t.video_id;
+        const thumb = t.thumbnail_url || (t.video_id ? 'https://i.ytimg.com/vi/' + encodeURIComponent(t.video_id) + '/hqdefault.jpg' : '');
         return `
         <div class="track">
+          ${thumb ? `<img src="${esc(thumb)}" alt="" style="width:42px;height:42px;border-radius:7px;object-fit:cover;flex-shrink:0;border:1px solid var(--border);" loading="lazy" />` : ''}
           <div class="track-info">
             <div class="track-title">${esc(t.title)}</div>
             <div class="track-sub">${esc((t.artists||[]).join(', '))} • ${esc(t.duration_formatted || '00:00')}</div>
