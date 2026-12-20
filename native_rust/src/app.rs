@@ -142,6 +142,7 @@ pub struct RadioCasterApp {
     // Modals & Overlays
     pub is_settings_open: bool,
     pub is_onboarding_open: bool,
+    pub is_onboarding_dj_prompt: bool,
     pub onboarding_step: u8,
     pub onboarding_checked: bool,
     pub is_mini_mode: bool,
@@ -238,6 +239,7 @@ impl RadioCasterApp {
             ping_result: None,
             is_settings_open: false,
             is_onboarding_open: false,
+            is_onboarding_dj_prompt: false,
             onboarding_step: 0,
             onboarding_checked: false,
             is_mini_mode: false,
@@ -434,7 +436,8 @@ impl RadioCasterApp {
                     if !self.onboarding_checked {
                         self.onboarding_checked = true;
                         if !cfg.has_completed_onboarding {
-                            self.is_onboarding_open = true;
+                            self.is_onboarding_dj_prompt = true;
+                            self.is_onboarding_open = false;
                             self.onboarding_step = 0;
                         }
                     }

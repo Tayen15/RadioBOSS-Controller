@@ -76,9 +76,13 @@ const STEPS: &[TourStep] = &[
     },
 ];
 
-/// Renders the interactive dimmed spotlight backdrop, pulsing amber target ring,
-/// and anchored callout tooltip card so users follow along directly on the real UI.
+/// Renders the first-time DJ Name prompt followed by the interactive dimmed spotlight backdrop,
+/// pulsing amber target ring, and anchored callout tooltip card.
 pub fn render_spotlight_tour(ctx: &egui::Context, app: &mut RadioCasterApp) {
+    if app.is_onboarding_dj_prompt {
+        render_dj_name_prompt(ctx, app);
+        return;
+    }
     if !app.is_onboarding_open {
         return;
     }
@@ -303,5 +307,90 @@ fn sync_ui_for_step(app: &mut RadioCasterApp, step_idx: usize) {
             app.is_settings_open = false;
         }
         _ => {}
+    }
+}
+
+fn render_dj_name_prompt(ctx: &egui::Context, app: &mut RadioCasterApp) {
+    let screen = ctx.content_rect();
+    let dim_col = Color32::from_rgba_unmultiplied(6, 6, 10, 200);
+    ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique("castdeck_dj_prompt_dim"),
+    ))
+    .rect_filled(screen, CornerRadius::ZERO, dim_col);
+
+    let mut start_tour = false;
+    let mut skip_all = false;
+
+    egui::Window::new("Profil DJ CastDeck")
+        .id(egui::Id::unique("castdeck_dj_prompt_win"))
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .fixed_size(egui::vec2(440.0, 225.0))
+        .order(egui::Order::Tooltip)
+        .frame(crate::ui::theme::split_dialog_frame())
+        .show(ctx, |ui| {
+            Frame::NONE
+                .inner_margin(Margin::same(20))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(bold_text("Selamat Datang di CastDeck", 16.5, TEXT_PRIMARY));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if window_close_x(ui) {
+                                skip_all = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::Label::new(semibold_text(
+                            "Masukkan nama DJ / penyiar Anda untuk ditampilkan di jaringan CasterHub sebelum memulai panduan singkat.",
+                            12.0,
+                            TEXT_SECONDARY,
+                        ))
+                        .wrap(),
+                    );
+                    ui.add_space(12.0);
+                    ui.label(semibold_text("Nama DJ / Penyiar", 11.5, TEXT_PRIMARY));
+                    ui.add_space(4.0);
+                    let edit = ui.add_sized(
+                        [ui.available_width(), 32.0],
+                        egui::TextEdit::singleline(&mut app.draft_config.station_public_name)
+                            .hint_text("Contoh: Prof. Aikon"),
+                    );
+                    if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        start_tour = true;
+                    }
+                    ui.add_space(16.0);
+                    ui.horizontal(|ui| {
+                        if slate_button(ui, "Lewati Panduan").clicked() {
+                            skip_all = true;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if amber_button(ui, "Simpan & Mulai Panduan").clicked() {
+                                start_tour = true;
+                            }
+                        });
+                    });
+                });
+        });
+
+    if start_tour {
+        app.config.station_public_name = app.draft_config.station_public_name.trim().to_string();
+        app.draft_config.station_public_name = app.config.station_public_name.clone();
+        app.send_cmd(AppCommand::SaveSettings(app.config.clone()));
+        app.is_onboarding_dj_prompt = false;
+        app.onboarding_step = 0;
+        app.is_onboarding_open = true;
+    } else if skip_all {
+        app.config.station_public_name = app.draft_config.station_public_name.trim().to_string();
+        app.draft_config.station_public_name = app.config.station_public_name.clone();
+        app.config.has_completed_onboarding = true;
+        app.draft_config.has_completed_onboarding = true;
+        app.send_cmd(AppCommand::SaveSettings(app.config.clone()));
+        app.is_onboarding_dj_prompt = false;
+        app.is_onboarding_open = false;
     }
 }
