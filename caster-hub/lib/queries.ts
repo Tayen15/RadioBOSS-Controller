@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/mongodb";
+import { lookupOfficialGenre, normalizeGenre } from "@/lib/genre";
 
 export interface ChartTrack {
   rank: number;
@@ -629,30 +630,55 @@ export async function getAnalyticsData(): Promise<AnalyticsResult> {
   if (db) {
     const eventsCol = db.collection("airplay_events");
     const stationsCol = db.collection("stations_pulse");
+    const tracksCol = db.collection("tracks_catalog");
 
     const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
 
+    // Opportunistically enrich up to 8 top unverified tracks with official iTunes genre metadata
+    const unverifiedTracks = await tracksCol
+      .find({ genre_verified: { $ne: true } })
+      .sort({ total_plays: -1 })
+      .limit(8)
+      .toArray()
+      .catch(() => []);
+
+    if (unverifiedTracks.length > 0) {
+      await Promise.all(
+        unverifiedTracks.map(async (t) => {
+          const title = String(t.master_clean_title || t.title || "").trim();
+          const artist = String(t.master_clean_artist || t.artist || "").trim();
+          const official = await lookupOfficialGenre(title, artist);
+          if (official) {
+            await tracksCol
+              .updateOne(
+                { _id: t._id },
+                { $set: { genre: official, genre_verified: true } }
+              )
+              .catch(() => {});
+          } else {
+            // Mark attempted so we don't keep retrying unknown tracks on every ISR cycle
+            await tracksCol
+              .updateOne(
+                { _id: t._id },
+                { $set: { genre_verified: true, genre: normalizeGenre(t.genre) ?? "Pop" } }
+              )
+              .catch(() => {});
+          }
+        })
+      );
+    }
+
     // Run independent aggregations safely so a single malformed document never breaks the page
-    const [artistAgg, topStations, hourlyAgg, beltAgg, activeStationsCount] =
+    const [rawGenreAgg, topStations, hourlyAgg, beltAgg, activeStationsCount] =
       await Promise.all([
-        eventsCol
+        tracksCol
           .aggregate([
             {
-              $project: {
-                plays: { $ifNull: ["$daily_plays", 1] },
-                clean_artist: { $trim: { input: { $ifNull: ["$artist", ""] } } },
+              $group: {
+                _id: "$genre",
+                count: { $sum: { $ifNull: ["$total_plays", 1] } },
               },
             },
-            {
-              $match: {
-                clean_artist: {
-                  $nin: ["", "Unknown Artist", "Unknown", "Video", "Audio"],
-                },
-              },
-            },
-            { $group: { _id: "$clean_artist", count: { $sum: "$plays" } } },
-            { $sort: { count: -1 } },
-            { $limit: 6 },
           ])
           .toArray()
           .catch(() => []),
@@ -708,16 +734,25 @@ export async function getAnalyticsData(): Promise<AnalyticsResult> {
           .catch(() => 0),
       ]);
 
-    const totalArtistPlays =
-      artistAgg.reduce((sum, a) => sum + Number(a.count || 0), 0) || 1;
-    const topArtists = artistAgg.map((a) => {
-      const count = Number(a.count || 0);
-      return {
-        artist: String(a._id || "Unknown"),
-        count,
-        percentage: Math.max(1, Math.round((count / totalArtistPlays) * 100)),
-      };
-    });
+    // Filter strictly through canonical genre allowlist so artist names & noise never leak
+    const genreTotals = new Map<string, number>();
+    for (const g of rawGenreAgg) {
+      const canonical = normalizeGenre(g._id);
+      if (!canonical) continue;
+      genreTotals.set(canonical, (genreTotals.get(canonical) ?? 0) + Number(g.count || 0));
+    }
+
+    const sortedGenres = Array.from(genreTotals.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+
+    const totalGenrePlays =
+      sortedGenres.reduce((sum, [, count]) => sum + count, 0) || 1;
+    const genreDistribution = sortedGenres.map(([genre, count]) => ({
+      genre,
+      count,
+      percentage: Math.max(1, Math.round((count / totalGenrePlays) * 100)),
+    }));
 
     const leaderBoard = topStations.map((st, idx) => {
       const hashStr = String(st.station_hash || "");
@@ -793,12 +828,8 @@ export async function getAnalyticsData(): Promise<AnalyticsResult> {
       peak_window_label: peakWindowLabel,
       peak_hours: peakHours,
       time_belts: timeBelts,
-      top_artists: topArtists,
-      genre_distribution: topArtists.map((a) => ({
-        genre: a.artist,
-        count: a.count,
-        percentage: a.percentage,
-      })),
+      top_artists: [],
+      genre_distribution: genreDistribution,
       leaderboard: leaderBoard,
     };
   }

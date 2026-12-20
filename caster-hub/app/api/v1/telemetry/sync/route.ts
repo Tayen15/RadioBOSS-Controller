@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
 import { SyncPayloadSchema } from "@/lib/schemas/telemetry";
+import { lookupOfficialGenre, normalizeGenre } from "@/lib/genre";
 
 export async function POST(request: Request) {
   try {
@@ -88,6 +89,36 @@ export async function POST(request: Request) {
       const evtDate = new Date(evt.timestamp * 1000);
       const dateBucket = evtDate.toISOString().split("T")[0];
 
+      // Handle Crowd-Cleaned Metadata Variant Tracking
+      const cleanTitle = evt.clean_title?.trim() || evt.title.trim();
+      const cleanArtist = evt.clean_artist?.trim() || evt.artist?.trim() || "";
+
+      // Resolve official genre: reuse verified catalog genre first, else enrich via iTunes
+      const existingTrack = await tracksCol
+        .findOne(
+          { video_id: evt.video_id },
+          { projection: { genre: 1, genre_verified: 1 } }
+        )
+        .catch(() => null);
+
+      const existingCanonical =
+        existingTrack?.genre_verified ? normalizeGenre(existingTrack.genre) : null;
+      const incomingCanonical = normalizeGenre(evt.genre);
+
+      let resolvedGenre = existingCanonical;
+      let genreVerified = Boolean(existingCanonical);
+
+      if (!resolvedGenre) {
+        const officialGenre = await lookupOfficialGenre(cleanTitle, cleanArtist);
+        if (officialGenre) {
+          resolvedGenre = officialGenre;
+          genreVerified = true;
+        } else {
+          resolvedGenre = incomingCanonical ?? "Pop";
+          genreVerified = false;
+        }
+      }
+
       // Upsert daily deduplication per station
       await eventsCol.updateOne(
         {
@@ -102,7 +133,7 @@ export async function POST(request: Request) {
             title: evt.title,
             artist: evt.artist,
             album: evt.album,
-            genre: evt.genre,
+            genre: resolvedGenre,
             thumbnail_url: evt.thumbnail_url || "",
             duration_seconds: evt.duration_seconds,
             action_type: evt.action_type,
@@ -115,10 +146,6 @@ export async function POST(request: Request) {
         { upsert: true }
       );
 
-      // Handle Crowd-Cleaned Metadata Variant Tracking
-      const cleanTitle = evt.clean_title?.trim() || evt.title.trim();
-      const cleanArtist = evt.clean_artist?.trim() || evt.artist?.trim() || "";
-
       // Update Catalog Crowd-Cleaned Info & Global Score
       await tracksCol.updateOne(
         { video_id: evt.video_id },
@@ -127,7 +154,8 @@ export async function POST(request: Request) {
             title: evt.title,
             artist: evt.artist,
             album: evt.album,
-            genre: evt.genre,
+            genre: resolvedGenre,
+            genre_verified: genreVerified,
             thumbnail_url: evt.thumbnail_url,
             duration_seconds: evt.duration_seconds,
             duration_formatted: evt.duration_formatted,
