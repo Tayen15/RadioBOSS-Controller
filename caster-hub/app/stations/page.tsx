@@ -3,7 +3,7 @@ import { Navbar } from "@/app/components/Navbar";
 import { Footer } from "@/app/components/Footer";
 import { getStationsData } from "@/lib/queries";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 15;
 
 interface StationCardItem {
   station_hash: string;

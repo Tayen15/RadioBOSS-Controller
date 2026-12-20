@@ -3,7 +3,7 @@ import { Navbar } from "@/app/components/Navbar";
 import { Footer } from "@/app/components/Footer";
 import { getAnalyticsData } from "@/lib/queries";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function AnalyticsPage() {
   const data = await getAnalyticsData().catch(() => null);
@@ -12,7 +12,7 @@ export default async function AnalyticsPage() {
   const peakWindowLabel = data?.peak_window_label ?? "Menunggu data siaran";
   const peakHours = data?.peak_hours ?? [];
   const timeBelts = data?.time_belts ?? [];
-  const genres = data?.genre_distribution ?? [];
+  const topArtists = data?.top_artists ?? [];
   const leaderboard = data?.leaderboard ?? [];
 
   return (
@@ -26,7 +26,7 @@ export default async function AnalyticsPage() {
               Analitik Penyiaran Jaringan
             </h1>
             <p className="text-xs text-zinc-400 mt-1">
-              Pola jam sibuk siaran (WIB), distribusi sesi waktu, rotasi genre, dan aktivitas DJ CastDeck.
+              Pola jam sibuk siaran (WIB), distribusi sesi waktu, rotasi artis terpopuler, dan aktivitas DJ CastDeck.
             </p>
           </div>
           <div className="flex items-center gap-2 text-[11px] font-mono">
@@ -118,33 +118,33 @@ export default async function AnalyticsPage() {
           )}
         </section>
 
-        {/* Genre Distribution & Leaderboard */}
+        {/* Top Artists Rotation & Leaderboard */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <section className="bg-slateDeck border border-borderLine rounded-2xl p-5 sm:p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-bold text-white">Pangsa Format &amp; Genre Musik</h2>
+              <h2 className="text-sm font-bold text-white">Artis Paling Sering Diputar</h2>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Proporsi genre lagu yang paling sering dikirim ke RadioBOSS.
+                Proporsi artis dan musisi yang paling mendominasi rotasi siaran jaringan.
               </p>
             </div>
 
             <div className="space-y-3 pt-1">
-              {genres.length === 0 ? (
+              {topArtists.length === 0 ? (
                 <div className="py-8 text-center text-zinc-500 text-xs">
-                  Belum ada data rotasi genre musik siaran.
+                  Belum ada data rotasi artis siaran.
                 </div>
               ) : (
-                genres.map((g, idx) => (
-                  <div key={`${g.genre}-${idx}`} className="space-y-1.5">
+                topArtists.map((a, idx) => (
+                  <div key={`${a.artist}-${idx}`} className="space-y-1.5">
                     <div className="flex justify-between text-xs gap-2">
-                      <span className="font-semibold text-zinc-200 truncate">{g.genre}</span>
+                      <span className="font-semibold text-zinc-200 truncate">{a.artist}</span>
                       <span className="font-mono text-zinc-400 shrink-0">
-                        {g.count.toLocaleString()} rotasi ({g.percentage}%)
+                        {a.count.toLocaleString()} putaran ({a.percentage}%)
                       </span>
                     </div>
                     <div className="h-2 w-full bg-carbon rounded-full overflow-hidden border border-borderLine">
                       <div
-                        style={{ width: `${Math.min(100, Math.max(2, g.percentage))}%` }}
+                        style={{ width: `${Math.min(100, Math.max(2, a.percentage))}%` }}
                         className={`h-full rounded-full ${
                           idx === 0
                             ? "bg-amberSignal"

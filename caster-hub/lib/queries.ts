@@ -466,6 +466,7 @@ export interface AnalyticsResult {
   peak_window_label: string;
   peak_hours: Array<{ hour: string; weight: number; count: number }>;
   time_belts: Array<{ id: string; label: string; count: number; percentage: number }>;
+  top_artists: Array<{ artist: string; count: number; percentage: number }>;
   genre_distribution: Array<{ genre: string; count: number; percentage: number }>;
   leaderboard: Array<{
     rank: number;
@@ -478,44 +479,178 @@ export interface AnalyticsResult {
   }>;
 }
 
+export interface StationDetailResult {
+  station: StationItem | null;
+  active_stations_online: number;
+  recent_tracks: Array<{
+    video_id: string;
+    title: string;
+    artist: string;
+    thumbnail_url: string;
+    time_ago: string;
+  }>;
+  top_tracks: Array<{
+    rank: number;
+    video_id: string;
+    title: string;
+    artist: string;
+    thumbnail_url: string;
+    plays: number;
+  }>;
+}
+
+export async function getStationDetailData(stationId: string): Promise<StationDetailResult> {
+  const cleanId = stationId.trim();
+  const db = await getDb();
+  const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+
+  if (!db || !cleanId) {
+    return {
+      station: null,
+      active_stations_online: 0,
+      recent_tracks: [],
+      top_tracks: [],
+    };
+  }
+
+  const stationsCol = db.collection("stations_pulse");
+  const eventsCol = db.collection("airplay_events");
+
+  const [doc, activeCount] = await Promise.all([
+    stationsCol
+      .findOne({
+        $or: [
+          { station_hash: cleanId },
+          { station_hash: { $regex: `^${cleanId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` } },
+        ],
+      })
+      .catch(() => null),
+    stationsCol
+      .countDocuments({
+        $or: [
+          { last_seen_at: { $gte: tenMinutesAgo } },
+          { last_seen_at: { $gte: tenMinutesAgo.toISOString() } },
+        ],
+      })
+      .catch(() => 0),
+  ]);
+
+  if (!doc) {
+    return {
+      station: null,
+      active_stations_online: activeCount,
+      recent_tracks: [],
+      top_tracks: [],
+    };
+  }
+
+  const fullHash = String(doc.station_hash || cleanId);
+  const lastSeen = doc.last_seen_at ? new Date(doc.last_seen_at) : new Date(0);
+  const totalAirtimeSec = Number(doc.total_airtime_seconds || 0);
+  const cacheSavedBytes = Number(doc.cache_saved_bytes || 0);
+  const customName = typeof doc.station_name === "string" ? doc.station_name.trim() : "";
+
+  const station: StationItem = {
+    station_hash: fullHash,
+    station_name: customName || `Stasiun #${fullHash.slice(0, 6).toUpperCase()}`,
+    is_custom_name: Boolean(customName),
+    public_stream_url: String(doc.public_stream_url || ""),
+    enable_online_requests: doc.enable_online_requests !== false,
+    app_version: String(doc.app_version || "1.2.0"),
+    total_airtime_seconds: totalAirtimeSec,
+    total_airtime_formatted: formatAirtime(totalAirtimeSec),
+    total_songs_played: Number(doc.total_songs_played || 0),
+    cache_saved_mb: Math.round(cacheSavedBytes / (1024 * 1024)),
+    is_online: lastSeen >= tenMinutesAgo,
+    last_seen_at: lastSeen.toISOString(),
+    now_playing: (doc.now_playing as StationItem["now_playing"]) || null,
+  };
+
+  const [recentDocs, topAgg] = await Promise.all([
+    eventsCol
+      .find({ station_hash: fullHash })
+      .sort({ created_at: -1 })
+      .limit(10)
+      .toArray()
+      .catch(() => []),
+    eventsCol
+      .aggregate([
+        { $match: { station_hash: fullHash } },
+        {
+          $group: {
+            _id: "$video_id",
+            plays: { $sum: { $ifNull: ["$daily_plays", 1] } },
+            title: { $first: "$title" },
+            artist: { $first: "$artist" },
+            thumbnail_url: { $first: "$thumbnail_url" },
+          },
+        },
+        { $sort: { plays: -1 } },
+        { $limit: 8 },
+      ])
+      .toArray()
+      .catch(() => []),
+  ]);
+
+  const recent_tracks = recentDocs.map((e) => {
+    const vid = String(e.video_id || "");
+    return {
+      video_id: vid,
+      title: String(e.title || "Unknown Title"),
+      artist: String(e.artist || "Unknown Artist"),
+      thumbnail_url: resolveThumbnailUrl(e.thumbnail_url, vid),
+      time_ago: formatRelativeTime(e.created_at),
+    };
+  });
+
+  const top_tracks = topAgg.map((t, idx) => {
+    const vid = String(t._id || "");
+    return {
+      rank: idx + 1,
+      video_id: vid,
+      title: String(t.title || "Unknown Title"),
+      artist: String(t.artist || "Unknown Artist"),
+      thumbnail_url: resolveThumbnailUrl(t.thumbnail_url, vid),
+      plays: Number(t.plays || 0),
+    };
+  });
+
+  return {
+    station,
+    active_stations_online: activeCount,
+    recent_tracks,
+    top_tracks,
+  };
+}
+
 export async function getAnalyticsData(): Promise<AnalyticsResult> {
   const db = await getDb();
 
   if (db) {
     const eventsCol = db.collection("airplay_events");
     const stationsCol = db.collection("stations_pulse");
-    const tracksCol = db.collection("tracks_catalog");
 
     const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
 
     // Run independent aggregations safely so a single malformed document never breaks the page
-    const [genreCatalogAgg, topStations, hourlyAgg, beltAgg, activeStationsCount] =
+    const [artistAgg, topStations, hourlyAgg, beltAgg, activeStationsCount] =
       await Promise.all([
-        tracksCol
+        eventsCol
           .aggregate([
             {
               $project: {
-                total_plays: { $ifNull: ["$total_plays", 1] },
-                clean_genre: {
-                  $let: {
-                    vars: { raw: { $trim: { input: { $ifNull: ["$genre", ""] } } } },
-                    in: {
-                      $cond: [
-                        {
-                          $or: [
-                            { $eq: ["$$raw", ""] },
-                            { $eq: [{ $toLower: "$$raw" }, "unknown"] },
-                          ],
-                        },
-                        "Pop / Umum",
-                        "$$raw",
-                      ],
-                    },
-                  },
+                plays: { $ifNull: ["$daily_plays", 1] },
+                clean_artist: { $trim: { input: { $ifNull: ["$artist", ""] } } },
+              },
+            },
+            {
+              $match: {
+                clean_artist: {
+                  $nin: ["", "Unknown Artist", "Unknown", "Video", "Audio"],
                 },
               },
             },
-            { $group: { _id: "$clean_genre", count: { $sum: "$total_plays" } } },
+            { $group: { _id: "$clean_artist", count: { $sum: "$plays" } } },
             { $sort: { count: -1 } },
             { $limit: 6 },
           ])
@@ -573,34 +708,14 @@ export async function getAnalyticsData(): Promise<AnalyticsResult> {
           .catch(() => 0),
       ]);
 
-    // Fallback to airplay_events if tracks_catalog has no genre entries yet
-    let genreAgg = genreCatalogAgg;
-    if (genreAgg.length === 0) {
-      genreAgg = await eventsCol
-        .aggregate([
-          {
-            $group: {
-              _id: { $ifNull: ["$genre", "Pop / Umum"] },
-              count: { $sum: { $ifNull: ["$daily_plays", 1] } },
-            },
-          },
-          { $sort: { count: -1 } },
-          { $limit: 6 },
-        ])
-        .toArray()
-        .catch(() => []);
-    }
-
-    const totalGenrePlays =
-      genreAgg.reduce((sum, g) => sum + Number(g.count || 0), 0) || 1;
-    const genreDistribution = genreAgg.map((g) => {
-      const raw = String(g._id || "").trim();
-      const label = !raw || raw.toLowerCase() === "unknown" ? "Pop / Umum" : raw;
-      const count = Number(g.count || 0);
+    const totalArtistPlays =
+      artistAgg.reduce((sum, a) => sum + Number(a.count || 0), 0) || 1;
+    const topArtists = artistAgg.map((a) => {
+      const count = Number(a.count || 0);
       return {
-        genre: label,
+        artist: String(a._id || "Unknown"),
         count,
-        percentage: Math.max(1, Math.round((count / totalGenrePlays) * 100)),
+        percentage: Math.max(1, Math.round((count / totalArtistPlays) * 100)),
       };
     });
 
@@ -678,7 +793,12 @@ export async function getAnalyticsData(): Promise<AnalyticsResult> {
       peak_window_label: peakWindowLabel,
       peak_hours: peakHours,
       time_belts: timeBelts,
-      genre_distribution: genreDistribution,
+      top_artists: topArtists,
+      genre_distribution: topArtists.map((a) => ({
+        genre: a.artist,
+        count: a.count,
+        percentage: a.percentage,
+      })),
       leaderboard: leaderBoard,
     };
   }
@@ -708,14 +828,15 @@ export async function getAnalyticsData(): Promise<AnalyticsResult> {
       { id: "afternoon", label: "Siang & Sore (10:00 – 18:00)", count: 290, percentage: 48 },
       { id: "night", label: "Malam (18:00 – 05:00)", count: 160, percentage: 27 },
     ],
-    genre_distribution: [
-      { genre: "Pop Indonesia", percentage: 42, count: 4280 },
-      { genre: "Indie / Folk", percentage: 24, count: 2450 },
-      { genre: "International Pop", percentage: 16, count: 1630 },
-      { genre: "Dangdut Koplo / Modern", percentage: 10, count: 1020 },
-      { genre: "R&B / Soul", percentage: 5, count: 510 },
-      { genre: "Rock / Alternatif", percentage: 3, count: 310 },
+    top_artists: [
+      { artist: "Tulus", count: 420, percentage: 28 },
+      { artist: "Juicy Luicy", count: 350, percentage: 23 },
+      { artist: "Sheila On 7", count: 280, percentage: 19 },
+      { artist: "Arctic Monkeys", count: 210, percentage: 14 },
+      { artist: "Daniel Caesar", count: 140, percentage: 9 },
+      { artist: "Olivia Rodrigo", count: 105, percentage: 7 },
     ],
+    genre_distribution: [],
     leaderboard: [
       {
         rank: 1,
@@ -725,15 +846,6 @@ export async function getAnalyticsData(): Promise<AnalyticsResult> {
         total_airtime_hours: 145.5,
         total_airtime_formatted: "145j 33m",
         total_songs_played: 2420,
-      },
-      {
-        rank: 2,
-        station_hash: "f8e7d6c5b4a39281",
-        station_name: "Prambors Studio Jakarta",
-        is_online: true,
-        total_airtime_hours: 114.4,
-        total_airtime_formatted: "114j 26m",
-        total_songs_played: 1890,
       },
     ],
   };

@@ -217,7 +217,7 @@ impl YtMusicService {
 
         let data = self.post_innertube("next", body).await?;
         let mut results = Vec::new();
-        Self::collect_watch_playlist_tracks(&data, &mut results, Some(clean_id), "Radio Recommendation");
+        Self::collect_watch_playlist_tracks(&data, &mut results, Some(clean_id), "Pop");
         results.truncate(limit);
         Ok(results)
     }
@@ -243,7 +243,7 @@ impl YtMusicService {
                 });
                 if let Ok(artist_json) = self.post_innertube("browse", browse_body).await {
                     let mut tracks = Vec::new();
-                    Self::collect_music_list_items(&artist_json, &mut tracks, "Artist Top Track");
+                    Self::collect_music_list_items(&artist_json, &mut tracks, "Pop");
                     if !tracks.is_empty() {
                         tracks.truncate(limit);
                         return Ok(tracks);

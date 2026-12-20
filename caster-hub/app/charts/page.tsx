@@ -4,7 +4,7 @@ import { Footer } from "@/app/components/Footer";
 import { getChartsData, getNetworkStatsData } from "@/lib/queries";
 import { ChartsExplorer } from "./ChartsExplorer";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export const metadata: Metadata = {
   title: "Top Hits Chart — CasterHub by CastDeck",
