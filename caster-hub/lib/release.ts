@@ -55,6 +55,7 @@ function fallbackRelease(): LatestReleaseInfo {
 
 export interface ReleaseNoteItem {
   tag: "NEW" | "FIX" | "PERF" | "UPDATE";
+  title?: string;
   text: string;
 }
 
@@ -66,28 +67,90 @@ export interface ReleaseEntry {
   items: ReleaseNoteItem[];
 }
 
-function classifyReleaseLine(line: string): ReleaseNoteItem["tag"] {
+function cleanInlineMarkdown(raw: string): string {
+  return raw
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
+}
+
+function classifyReleaseLine(
+  sectionHeading: string,
+  line: string
+): ReleaseNoteItem["tag"] {
+  const sec = sectionHeading.toLowerCase();
   const lower = line.toLowerCase();
-  if (lower.startsWith("fix") || lower.includes("perbaikan") || lower.includes("bug")) return "FIX";
-  if (lower.startsWith("perf") || lower.includes("cepat") || lower.includes("ringan") || lower.includes("cache")) return "PERF";
-  if (lower.startsWith("feat") || lower.includes("baru") || lower.includes("tambahkan") || lower.includes("new")) return "NEW";
+
+  if (
+    sec.includes("fix") ||
+    lower.startsWith("fix") ||
+    lower.startsWith("perbaikan")
+  ) {
+    return "FIX";
+  }
+  if (
+    sec.includes("perf") ||
+    lower.startsWith("perf") ||
+    lower.includes("kecepatan") ||
+    lower.includes("lebih ringan") ||
+    lower.includes("lebih cepat")
+  ) {
+    return "PERF";
+  }
+  if (
+    sec.includes("fitur baru") ||
+    sec.includes("what's new") ||
+    sec.includes("new feature") ||
+    lower.startsWith("feat")
+  ) {
+    return "NEW";
+  }
   return "UPDATE";
 }
 
 function parseReleaseBody(body: string | undefined): ReleaseNoteItem[] {
   if (!body) return [];
-  const lines = body
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => /^[-*•]\s+/.test(l))
-    .map((l) => l.replace(/^[-*•]\s+/, "").replace(/\*\*/g, "").trim())
-    .filter((l) => l.length > 4 && l.length < 180)
-    .slice(0, 6);
+  const items: ReleaseNoteItem[] = [];
+  let currentHeading = "";
 
-  return lines.map((text) => ({
-    tag: classifyReleaseLine(text),
-    text,
-  }));
+  for (const rawLine of body.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    // Track section headings (e.g. "### Fitur Baru", "### Perbaikan & Peningkatan")
+    const headingMatch = trimmed.match(/^#{2,4}\s+(.+)$/);
+    if (headingMatch) {
+      currentHeading = headingMatch[1].trim();
+      continue;
+    }
+
+    // Parse bullet items without truncating long descriptions
+    if (!/^[-*•]\s+/.test(trimmed)) continue;
+    const withoutBullet = trimmed.replace(/^[-*•]\s+/, "").trim();
+    if (withoutBullet.length < 6) continue;
+
+    // Extract optional bold title pattern: "**Judul**: deskripsi" or "**Judul:** deskripsi"
+    const boldTitleMatch = withoutBullet.match(/^\*\*([^*]+?)(?::)?\*\*:?\s*(.+)$/);
+    let title: string | undefined;
+    let desc: string;
+
+    if (boldTitleMatch) {
+      title = cleanInlineMarkdown(boldTitleMatch[1].replace(/:$/, ""));
+      desc = cleanInlineMarkdown(boldTitleMatch[2]);
+    } else {
+      desc = cleanInlineMarkdown(withoutBullet);
+    }
+
+    items.push({
+      tag: classifyReleaseLine(currentHeading, `${title || ""} ${desc}`),
+      title,
+      text: desc,
+    });
+  }
+
+  return items.slice(0, 20);
 }
 
 function fallbackRecentReleases(): ReleaseEntry[] {
@@ -98,10 +161,41 @@ function fallbackRecentReleases(): ReleaseEntry[] {
       publishedAt: "2026-12-20T00:00:00Z",
       releaseUrl: `https://github.com/${REPO}/releases/tag/v1.2.0`,
       items: [
-        { tag: "NEW", text: "Logo baru CastDeck & CasterHub di aplikasi desktop, web, dan mobile." },
-        { tag: "NEW", text: "Panduan interaktif spotlight saat pertama kali membuka CastDeck & Mobile." },
-        { tag: "NEW", text: "Menu klik kanan pada daftar lagu & indikator progres instalasi update di header." },
-        { tag: "FIX", text: "Perbaikan akurasi urutan pencarian lagu, dukungan font multibahasa (CJK), dan sinkronisasi CasterHub." },
+        {
+          tag: "NEW",
+          title: "Tutorial Interaktif Spotlight (Desktop & Mobile)",
+          text: "Panduan awal interaktif yang menyorot langsung elemen antarmuka nyata serta input Nama DJ / Penyiar saat pertama kali dijalankan.",
+        },
+        {
+          tag: "NEW",
+          title: "Menu Klik Kanan Daftar Lagu",
+          text: "Klik kanan baris lagu di Pencarian dan Rekomendasi untuk langsung Muat ke Deck, Putar Berikutnya, Tambah ke Antrean, Pratinjau Audio, atau Lihat Cue & Lirik.",
+        },
+        {
+          tag: "NEW",
+          title: "Banner Rekomendasi & Thumbnail Mobile",
+          text: "Kartu unggulan Rekomendasi Pilihan ber-thumbnail di tab Up Next serta banner gambar On-Air di Mobile Companion WebApp.",
+        },
+        {
+          tag: "NEW",
+          title: "Redesign CasterHub & Halaman /charts",
+          text: "Beranda baru dengan kartu khusus ON AIR · LIVE, grid 3 kolom CasterHub Top Hits, serta halaman penuh /charts.",
+        },
+        {
+          tag: "FIX",
+          title: "Dukungan Font Multi-Bahasa (CJK & Global)",
+          text: "Judul lagu berbahasa Mandarin, Jepang, Korea, dan karakter non-Latin lainnya kini tampil utuh tanpa garis/kotak.",
+        },
+        {
+          tag: "FIX",
+          title: "Smart Search Fuzzy & Filter Noise",
+          text: "Toleransi typo pada kata kunci pencarian, prioritas lebih kuat untuk master lagu resmi, dan penalti tegas untuk backing track, cover, serta remix.",
+        },
+        {
+          tag: "FIX",
+          title: "Perbaikan Audio Preview & Mobile UX",
+          text: "Streaming langsung yt-dlp ke ffmpeg untuk mencegah error 403, dock mini preview mengambang di Mobile dengan tombol Stop langsung, serta Tab Cue otomatis.",
+        },
       ],
     },
     {
@@ -110,9 +204,26 @@ function fallbackRecentReleases(): ReleaseEntry[] {
       publishedAt: "2026-12-10T00:00:00Z",
       releaseUrl: `https://github.com/${REPO}/releases/tag/v1.1.0`,
       items: [
-        { tag: "NEW", text: "Mini Mode always-on-top (Ctrl+M) untuk kontrol cepat di atas RadioBOSS." },
-        { tag: "NEW", text: "Mobile Companion WebApp via QR Code dan PIN 6 digit di jaringan Wi-Fi studio." },
-        { tag: "PERF", text: "Pencarian cerdas multi-sumber dengan pemeringkatan berdasarkan kebiasaan studio." },
+        {
+          tag: "NEW",
+          title: "Smart Search Multi-Sumber & Studio-Aware Ranking",
+          text: "Menggabungkan perpustakaan disk lokal, katalog lagu resmi YouTube Music, dan hasil video secara paralel dengan pemeringkatan berdasarkan kebiasaan studio.",
+        },
+        {
+          tag: "NEW",
+          title: "Compact Always-on-Top Mini Mode (Ctrl+M)",
+          text: "Mode ringkas 468×174 piksel yang mengambang di atas RadioBOSS untuk memantau lagu on-air dan kontrol transport cepat.",
+        },
+        {
+          tag: "NEW",
+          title: "Mobile Companion WebApp & QR Pairing",
+          text: "Kendalikan CastDeck dari browser HP di jaringan Wi-Fi studio menggunakan QR Code, PIN 6 digit, WebSocket real-time, dan opsi Mode Produser.",
+        },
+        {
+          tag: "NEW",
+          title: "Portal Unduhan & Demo Interaktif (/download)",
+          text: "Halaman khusus CastDeck di CasterHub dengan unduhan installer langsung untuk Windows dan Linux serta demo interaktif.",
+        },
       ],
     },
     {
@@ -121,8 +232,21 @@ function fallbackRecentReleases(): ReleaseEntry[] {
       publishedAt: "2026-12-01T00:00:00Z",
       releaseUrl: `https://github.com/${REPO}/releases/tag/v1.0.0`,
       items: [
-        { tag: "NEW", text: "Rilis perdana CastDeck untuk Windows x64 dan Linux x64 dengan integrasi penuh RadioBOSS." },
-        { tag: "NEW", text: "Pratinjau headphone, naskah Cue & lirik, serta cache MP3 lokal otomatis." },
+        {
+          tag: "NEW",
+          title: "Pure Native Desktop Engine",
+          text: "Rilis perdana CastDeck sepenuhnya sebagai aplikasi desktop native tanpa ketergantungan browser/WebView.",
+        },
+        {
+          tag: "NEW",
+          title: "Pratinjau Audio Headphone Interaktif",
+          text: "Pemutar pratinjau bawaan dengan seekable progress bar dan auto-stop otomatis saat pindah lagu atau kirim ke RadioBOSS.",
+        },
+        {
+          tag: "NEW",
+          title: "Auto-Update Background & Multi-Platform",
+          text: "Pengecekan pembaruan otomatis di latar belakang serta paket Windows x64 (.exe) dan Linux x64 (.deb & .tar.gz).",
+        },
       ],
     },
   ];

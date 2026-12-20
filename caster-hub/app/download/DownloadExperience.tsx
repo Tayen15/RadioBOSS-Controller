@@ -561,18 +561,18 @@ export function DownloadExperience({ releases, latestReleaseUrl }: DownloadExper
                   </div>
 
                   <span className="text-xs font-mono text-zinc-500 group-hover:text-zinc-300 transition-colors">
-                    {isOpen ? "Sembunyikan −" : "Lihat perubahan +"}
+                    {rel.items.length} perubahan · {isOpen ? "Tutup −" : "Lihat +"}
                   </span>
                 </button>
 
                 <div
                   className={`overflow-hidden transition-all duration-300 ease-out ${
-                    isOpen ? "max-h-[420px] opacity-100 mt-5" : "max-h-0 opacity-0 mt-0"
+                    isOpen ? "max-h-[2000px] opacity-100 mt-5" : "max-h-0 opacity-0 mt-0"
                   }`}
                 >
-                  <ul className="space-y-3 pl-0 sm:pl-2">
+                  <ul className="space-y-4 pl-0 sm:pl-2">
                     {rel.items.map((item, i) => (
-                      <li key={i} className="flex items-start gap-3 text-sm text-zinc-300 leading-relaxed">
+                      <li key={i} className="flex items-start gap-3 text-sm leading-relaxed">
                         <span
                           className={`mt-0.5 shrink-0 font-mono text-[10px] font-bold px-2 py-0.5 rounded border ${tagStyle(
                             item.tag
@@ -580,7 +580,16 @@ export function DownloadExperience({ releases, latestReleaseUrl }: DownloadExper
                         >
                           {item.tag}
                         </span>
-                        <span>{item.text}</span>
+                        <div className="min-w-0 space-y-0.5">
+                          {item.title ? (
+                            <>
+                              <div className="font-semibold text-white">{item.title}</div>
+                              <p className="text-zinc-400 text-[13px] leading-relaxed">{item.text}</p>
+                            </>
+                          ) : (
+                            <span className="text-zinc-300">{item.text}</span>
+                          )}
+                        </div>
                       </li>
                     ))}
                   </ul>
