@@ -3,7 +3,7 @@
 
 #define MyAppName "CastDeck"
 #define MyAppShortName "CastDeck"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.2.1"
 #define MyAppPublisher "oktaamyid"
 #define MyAppURL "https://hi.oktaa.my.id"
 #define MyAppExeName "CastDeck.exe"
