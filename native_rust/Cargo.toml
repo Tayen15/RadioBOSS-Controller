@@ -2,7 +2,7 @@
 name = "castdeck"
 version = "1.2.0"
 edition = "2021"
-authors = ["Firtiansyah Okta <tiantiantitik@gmail.com>"]
+authors = ["oktaamyid <tiantiantitik@gmail.com>"]
 description = "CastDeck - Broadcast Audio Bridge & RadioBOSS Controller"
 build = "build.rs"
 

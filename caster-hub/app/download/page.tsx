@@ -221,7 +221,7 @@ export default async function DownloadPage() {
               rel="noopener noreferrer"
               className="text-amberSignal hover:text-amberHover font-medium transition-colors"
             >
-              oktaa
+              © {new Date().getFullYear()} oktaamyid
             </a>
           </div>
         </div>

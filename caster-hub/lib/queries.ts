@@ -458,7 +458,27 @@ export async function getStationsData(): Promise<{
   };
 }
 
-export async function getAnalyticsData() {
+export interface AnalyticsResult {
+  success: boolean;
+  mock_mode?: boolean;
+  active_stations_online: number;
+  total_events_analyzed: number;
+  peak_window_label: string;
+  peak_hours: Array<{ hour: string; weight: number; count: number }>;
+  time_belts: Array<{ id: string; label: string; count: number; percentage: number }>;
+  genre_distribution: Array<{ genre: string; count: number; percentage: number }>;
+  leaderboard: Array<{
+    rank: number;
+    station_hash: string;
+    station_name: string;
+    is_online: boolean;
+    total_airtime_hours: number;
+    total_airtime_formatted: string;
+    total_songs_played: number;
+  }>;
+}
+
+export async function getAnalyticsData(): Promise<AnalyticsResult> {
   const db = await getDb();
 
   if (db) {
@@ -466,74 +486,198 @@ export async function getAnalyticsData() {
     const stationsCol = db.collection("stations_pulse");
     const tracksCol = db.collection("tracks_catalog");
 
-    const genreAgg = await tracksCol
-      .aggregate([
-        { $group: { _id: "$genre", count: { $sum: "$total_plays" } } },
-        { $sort: { count: -1 } },
-        { $limit: 6 },
-      ])
-      .toArray();
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
 
-    const totalGenrePlays = genreAgg.reduce((sum, g) => sum + Number(g.count || 0), 0) || 1;
-    const genreDistribution = genreAgg.map((g) => ({
-      genre: String(g._id || "Pop"),
-      count: Number(g.count || 0),
-      percentage: Math.round((Number(g.count || 0) / totalGenrePlays) * 100),
-    }));
-
-    const topStations = await stationsCol
-      .find({})
-      .sort({ total_airtime_seconds: -1 })
-      .limit(5)
-      .toArray();
-
-    const leaderBoard = topStations.map((st, idx) => ({
-      rank: idx + 1,
-      station_name:
-        st.station_name || `Stasiun #${String(st.station_hash || "").slice(0, 6).toUpperCase()}`,
-      total_airtime_hours: Math.round(Number(st.total_airtime_seconds || 0) / 3600),
-      total_songs_played: Number(st.total_songs_played || 0),
-    }));
-
-    // Hourly distribution bucketed in 2-hour windows
-    const hourlyAgg = await eventsCol
-      .aggregate([
-        {
-          $group: {
-            _id: {
-              $multiply: [{ $floor: { $divide: [{ $hour: "$created_at" }, 2] } }, 2],
+    // Run independent aggregations safely so a single malformed document never breaks the page
+    const [genreCatalogAgg, topStations, hourlyAgg, beltAgg, activeStationsCount] =
+      await Promise.all([
+        tracksCol
+          .aggregate([
+            {
+              $project: {
+                total_plays: { $ifNull: ["$total_plays", 1] },
+                clean_genre: {
+                  $let: {
+                    vars: { raw: { $trim: { input: { $ifNull: ["$genre", ""] } } } },
+                    in: {
+                      $cond: [
+                        {
+                          $or: [
+                            { $eq: ["$$raw", ""] },
+                            { $eq: [{ $toLower: "$$raw" }, "unknown"] },
+                          ],
+                        },
+                        "Pop / Umum",
+                        "$$raw",
+                      ],
+                    },
+                  },
+                },
+              },
             },
-            count: { $sum: 1 },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .toArray();
+            { $group: { _id: "$clean_genre", count: { $sum: "$total_plays" } } },
+            { $sort: { count: -1 } },
+            { $limit: 6 },
+          ])
+          .toArray()
+          .catch(() => []),
+        stationsCol
+          .find({})
+          .sort({ total_airtime_seconds: -1, total_songs_played: -1 })
+          .limit(8)
+          .toArray()
+          .catch(() => []),
+        eventsCol
+          .aggregate([
+            { $match: { created_at: { $type: "date" } } },
+            {
+              $group: {
+                _id: {
+                  $multiply: [
+                    {
+                      $floor: {
+                        $divide: [
+                          { $hour: { date: "$created_at", timezone: "Asia/Jakarta" } },
+                          2,
+                        ],
+                      },
+                    },
+                    2,
+                  ],
+                },
+                count: { $sum: { $ifNull: ["$daily_plays", 1] } },
+              },
+            },
+            { $sort: { _id: 1 } },
+          ])
+          .toArray()
+          .catch(() => []),
+        eventsCol
+          .aggregate([
+            {
+              $group: {
+                _id: { $ifNull: ["$time_belt", "night"] },
+                count: { $sum: { $ifNull: ["$daily_plays", 1] } },
+              },
+            },
+          ])
+          .toArray()
+          .catch(() => []),
+        stationsCol
+          .countDocuments({
+            $or: [
+              { last_seen_at: { $gte: tenMinutesAgo } },
+              { last_seen_at: { $gte: tenMinutesAgo.toISOString() } },
+            ],
+          })
+          .catch(() => 0),
+      ]);
 
-    const maxHourly = Math.max(1, ...hourlyAgg.map((h) => Number(h.count || 0)));
-    const hourlyMap = new Map<number, number>(
-      hourlyAgg.map((h) => [Number(h._id), Math.round((Number(h.count || 0) / maxHourly) * 100)])
-    );
-    const peakHours = Array.from({ length: 12 }, (_, i) => {
-      const hr = i * 2;
+    // Fallback to airplay_events if tracks_catalog has no genre entries yet
+    let genreAgg = genreCatalogAgg;
+    if (genreAgg.length === 0) {
+      genreAgg = await eventsCol
+        .aggregate([
+          {
+            $group: {
+              _id: { $ifNull: ["$genre", "Pop / Umum"] },
+              count: { $sum: { $ifNull: ["$daily_plays", 1] } },
+            },
+          },
+          { $sort: { count: -1 } },
+          { $limit: 6 },
+        ])
+        .toArray()
+        .catch(() => []);
+    }
+
+    const totalGenrePlays =
+      genreAgg.reduce((sum, g) => sum + Number(g.count || 0), 0) || 1;
+    const genreDistribution = genreAgg.map((g) => {
+      const raw = String(g._id || "").trim();
+      const label = !raw || raw.toLowerCase() === "unknown" ? "Pop / Umum" : raw;
+      const count = Number(g.count || 0);
       return {
-        hour: `${String(hr).padStart(2, "0")}:00`,
-        weight: hourlyMap.get(hr) ?? 0,
+        genre: label,
+        count,
+        percentage: Math.max(1, Math.round((count / totalGenrePlays) * 100)),
       };
     });
 
-    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
-    const activeStationsCount = await stationsCol.countDocuments({
-      $or: [
-        { last_seen_at: { $gte: tenMinutesAgo } },
-        { last_seen_at: { $gte: tenMinutesAgo.toISOString() } },
-      ],
+    const leaderBoard = topStations.map((st, idx) => {
+      const hashStr = String(st.station_hash || "");
+      const sec = Number(st.total_airtime_seconds || 0);
+      const lastSeen = st.last_seen_at ? new Date(st.last_seen_at) : new Date(0);
+      const customName = typeof st.station_name === "string" ? st.station_name.trim() : "";
+      return {
+        rank: idx + 1,
+        station_hash: hashStr,
+        station_name:
+          customName || `Stasiun #${hashStr.slice(0, 6).toUpperCase() || idx + 1}`,
+        is_online: lastSeen >= tenMinutesAgo,
+        total_airtime_hours: +(sec / 3600).toFixed(1),
+        total_airtime_formatted: formatAirtime(sec),
+        total_songs_played: Number(st.total_songs_played || 0),
+      };
+    });
+
+    const hourlyCountMap = new Map<number, number>(
+      hourlyAgg.map((h) => [Number(h._id), Number(h.count || 0)])
+    );
+    const totalEventsAnalyzed = Array.from(hourlyCountMap.values()).reduce(
+      (sum, c) => sum + c,
+      0
+    );
+    const maxHourly = Math.max(1, ...Array.from(hourlyCountMap.values()));
+
+    let bestHour = -1;
+    let bestCount = 0;
+    const peakHours = Array.from({ length: 12 }, (_, i) => {
+      const hr = i * 2;
+      const count = hourlyCountMap.get(hr) ?? 0;
+      if (count > bestCount) {
+        bestCount = count;
+        bestHour = hr;
+      }
+      return {
+        hour: `${String(hr).padStart(2, "0")}:00`,
+        weight: totalEventsAnalyzed > 0 ? Math.round((count / maxHourly) * 100) : 0,
+        count,
+      };
+    });
+
+    const peakWindowLabel =
+      bestHour >= 0
+        ? `${String(bestHour).padStart(2, "0")}:00 – ${String((bestHour + 2) % 24).padStart(2, "0")}:00 WIB`
+        : "Menunggu data siaran";
+
+    const beltMap = new Map<string, number>(
+      beltAgg.map((b) => [String(b._id || "night"), Number(b.count || 0)])
+    );
+    const beltTotal =
+      Array.from(beltMap.values()).reduce((sum, c) => sum + c, 0) || 1;
+    const beltDefs = [
+      { id: "morning", label: "Pagi (05:00 – 10:00)" },
+      { id: "afternoon", label: "Siang & Sore (10:00 – 18:00)" },
+      { id: "night", label: "Malam (18:00 – 05:00)" },
+    ];
+    const timeBelts = beltDefs.map((b) => {
+      const count = beltMap.get(b.id) ?? 0;
+      return {
+        id: b.id,
+        label: b.label,
+        count,
+        percentage: totalEventsAnalyzed > 0 ? Math.round((count / beltTotal) * 100) : 0,
+      };
     });
 
     return {
       success: true,
       active_stations_online: activeStationsCount,
+      total_events_analyzed: totalEventsAnalyzed,
+      peak_window_label: peakWindowLabel,
       peak_hours: peakHours,
+      time_belts: timeBelts,
       genre_distribution: genreDistribution,
       leaderboard: leaderBoard,
     };
@@ -543,19 +687,26 @@ export async function getAnalyticsData() {
     success: true,
     mock_mode: true,
     active_stations_online: 0,
+    total_events_analyzed: 0,
+    peak_window_label: "08:00 – 10:00 WIB",
     peak_hours: [
-      { hour: "00:00", weight: 15 },
-      { hour: "02:00", weight: 8 },
-      { hour: "04:00", weight: 12 },
-      { hour: "06:00", weight: 58 },
-      { hour: "08:00", weight: 92 },
-      { hour: "10:00", weight: 74 },
-      { hour: "12:00", weight: 65 },
-      { hour: "14:00", weight: 62 },
-      { hour: "16:00", weight: 88 },
-      { hour: "18:00", weight: 70 },
-      { hour: "20:00", weight: 82 },
-      { hour: "22:00", weight: 40 },
+      { hour: "00:00", weight: 15, count: 15 },
+      { hour: "02:00", weight: 8, count: 8 },
+      { hour: "04:00", weight: 12, count: 12 },
+      { hour: "06:00", weight: 58, count: 58 },
+      { hour: "08:00", weight: 92, count: 92 },
+      { hour: "10:00", weight: 74, count: 74 },
+      { hour: "12:00", weight: 65, count: 65 },
+      { hour: "14:00", weight: 62, count: 62 },
+      { hour: "16:00", weight: 88, count: 88 },
+      { hour: "18:00", weight: 70, count: 70 },
+      { hour: "20:00", weight: 82, count: 82 },
+      { hour: "22:00", weight: 40, count: 40 },
+    ],
+    time_belts: [
+      { id: "morning", label: "Pagi (05:00 – 10:00)", count: 150, percentage: 25 },
+      { id: "afternoon", label: "Siang & Sore (10:00 – 18:00)", count: 290, percentage: 48 },
+      { id: "night", label: "Malam (18:00 – 05:00)", count: 160, percentage: 27 },
     ],
     genre_distribution: [
       { genre: "Pop Indonesia", percentage: 42, count: 4280 },
@@ -566,11 +717,24 @@ export async function getAnalyticsData() {
       { genre: "Rock / Alternatif", percentage: 3, count: 310 },
     ],
     leaderboard: [
-      { rank: 1, station_name: "Radio Komunitas Ardan Live", total_airtime_hours: 145, total_songs_played: 2420 },
-      { rank: 2, station_name: "Prambors Studio Jakarta", total_airtime_hours: 114, total_songs_played: 1890 },
-      { rank: 3, station_name: "Stasiun #998877", total_airtime_hours: 80, total_songs_played: 1340 },
-      { rank: 4, station_name: "FM Suara Edukasi Kampus", total_airtime_hours: 55, total_songs_played: 980 },
-      { rank: 5, station_name: "Stasiun #554433", total_airtime_hours: 39, total_songs_played: 670 },
+      {
+        rank: 1,
+        station_hash: "a1b2c3d4e5f60718",
+        station_name: "Radio Komunitas Ardan Live",
+        is_online: true,
+        total_airtime_hours: 145.5,
+        total_airtime_formatted: "145j 33m",
+        total_songs_played: 2420,
+      },
+      {
+        rank: 2,
+        station_hash: "f8e7d6c5b4a39281",
+        station_name: "Prambors Studio Jakarta",
+        is_online: true,
+        total_airtime_hours: 114.4,
+        total_airtime_formatted: "114j 26m",
+        total_songs_played: 1890,
+      },
     ],
   };
 }

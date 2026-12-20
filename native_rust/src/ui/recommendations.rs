@@ -279,7 +279,7 @@ fn render_casterhub_charts_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     ui.add_space(8.0);
 
     if app.is_loading("casterhub") {
-        ui.label(semibold_text("Menghubungi CasterHub (rcb.oktaa.my.id)...", 12.0, AMBER_PRIMARY));
+        ui.label(semibold_text("Menghubungi CasterHub (casterhub.oktaa.my.id)...", 12.0, AMBER_PRIMARY));
         return;
     }
     if app.casterhub_charts.is_empty() {

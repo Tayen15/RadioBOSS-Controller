@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Navbar } from "@/app/components/Navbar";
 import { Footer } from "@/app/components/Footer";
 import { TrackThumb } from "@/app/components/TrackThumb";
+import { OnAirLiveCard } from "@/app/components/OnAirLiveCard";
 import {
   getChartsData,
   getNetworkStatsData,
@@ -91,119 +92,12 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* 2. Dedicated ON AIR Live Broadcast Card */}
-        <section className="rounded-2xl bg-slateDeck border border-borderLine overflow-hidden">
-          <div className="px-5 py-4 border-b border-borderLine/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`inline-flex items-center gap-1.5 text-[11px] font-mono font-bold px-2.5 py-1 rounded-full border ${
-                  liveStations.length > 0
-                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                    : "bg-amberSignal/15 text-amberSignal border-amberSignal/30"
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    liveStations.length > 0
-                      ? "bg-emerald-400 animate-pulse"
-                      : "bg-amberSignal"
-                  }`}
-                />
-                {liveStations.length > 0 ? "ON AIR · LIVE" : "SIARAN TERBARU"}
-              </span>
-              <h2 className="text-sm font-bold text-white">
-                {liveStations.length > 0
-                  ? `${liveStations.length} Stasiun Sedang Mengudara`
-                  : onlineStations.length > 0
-                  ? `${onlineStations.length} Stasiun Online (Standby)`
-                  : "Putaran Terakhir di Jaringan"}
-              </h2>
-            </div>
-
-            <Link
-              href="/stations"
-              className="text-xs font-medium text-zinc-400 hover:text-amberSignal transition-colors inline-flex items-center gap-1"
-            >
-              <span>Lihat semua stasiun</span>
-              <span aria-hidden="true">&rarr;</span>
-            </Link>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            {liveStations.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {liveStations.slice(0, 6).map((st) => {
-                  const vid = st.now_playing?.video_id || "";
-                  const thumb =
-                    vid.length >= 6
-                      ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
-                      : "";
-                  return (
-                    <Link
-                      key={st.station_hash}
-                      href={`/station/${st.station_hash}`}
-                      className="group rounded-xl bg-carbon border border-emerald-500/25 hover:border-amberSignal/50 p-3.5 flex items-center gap-3.5 transition-all"
-                    >
-                      <div className="relative h-12 w-12 rounded-lg overflow-hidden shrink-0 border border-borderLine">
-                        <TrackThumb
-                          src={thumb}
-                          alt={st.now_playing?.title || st.station_name}
-                          size={48}
-                          className="h-12 w-12"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-400">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                          <span className="truncate">{st.station_name}</span>
-                        </div>
-                        <div className="text-sm font-bold text-white truncate mt-0.5 group-hover:text-amberSignal transition-colors">
-                          {st.now_playing?.title}
-                        </div>
-                        <div className="text-xs text-zinc-400 truncate">
-                          {st.now_playing?.artist || "Live Studio Stream"}
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            ) : recentAired.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {recentAired.map((item, idx) => (
-                  <div
-                    key={`${item.title}-${idx}`}
-                    className="rounded-xl bg-carbon border border-borderLine p-3 flex items-center gap-3"
-                  >
-                    <div className="h-11 w-11 rounded-lg overflow-hidden shrink-0 border border-borderLine">
-                      <TrackThumb
-                        src={item.thumbnail_url}
-                        alt={item.title}
-                        size={44}
-                        className="h-11 w-11"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-white truncate">
-                        {item.title}
-                      </div>
-                      <div className="text-[11px] text-zinc-400 truncate">
-                        {item.artist}
-                      </div>
-                      <div className="text-[10px] font-mono text-amberSignal mt-0.5">
-                        {item.time_ago}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="py-6 text-center text-xs text-zinc-500">
-                Belum ada stasiun yang sedang mengudara saat ini.
-              </div>
-            )}
-          </div>
-        </section>
+        {/* 2. Dedicated ON AIR Live Broadcast Card (Auto-Refreshes Every 15s) */}
+        <OnAirLiveCard
+          initialLiveStations={liveStations}
+          initialOnlineCount={onlineStations.length}
+          initialRecentAired={recentAired}
+        />
 
         {/* 3. Top Hits Radio — 3-Column Visual Grid (Reference: Image 3 in Dark Studio Theme) */}
         <section className="relative rounded-3xl bg-slateDeck/75 border border-borderLine p-5 sm:p-8 overflow-hidden">

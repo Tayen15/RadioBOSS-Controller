@@ -7,14 +7,14 @@ export function Footer() {
         </div>
 
         <div className="flex items-center gap-2 text-zinc-400">
-          <span>Dibuat oleh</span>
+          <span>© {new Date().getFullYear()}</span>
           <a
             href="https://hi.oktaa.my.id"
             target="_blank"
             rel="noopener noreferrer"
             className="text-amberSignal hover:text-amberHover transition-colors font-semibold"
           >
-            oktaa
+            oktaamyid
           </a>
         </div>
       </div>
