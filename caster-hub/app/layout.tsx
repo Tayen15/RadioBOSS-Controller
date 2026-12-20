@@ -17,9 +17,24 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://casterhub.oktaa.my.id"),
   title: "CasterHub by CastDeck — Jaringan Siaran & Tangga Lagu Radio",
   description:
     "Pantau tangga lagu radio global, direktori stasiun aktif, statistik jam siar, dan unduh CastDeck untuk RadioBOSS.",
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    siteName: "CasterHub by CastDeck",
+    title: "CasterHub by CastDeck — Jaringan Siaran & Tangga Lagu Radio",
+    description:
+      "Pantau tangga lagu radio global, direktori stasiun aktif, statistik jam siar, dan unduh CastDeck untuk RadioBOSS.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CasterHub by CastDeck — Jaringan Siaran & Tangga Lagu Radio",
+    description:
+      "Pantau tangga lagu radio global, direktori stasiun aktif, statistik jam siar, dan unduh CastDeck untuk RadioBOSS.",
+  },
 };
 
 export default function RootLayout({

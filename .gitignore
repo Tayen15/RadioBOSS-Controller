@@ -65,7 +65,8 @@ cache_test/
 *.png
 *.webp
 !assets/**/*
-!frontend/public/**/*
+!caster-hub/app/**/*.png
+!caster-hub/public/**/*
 !docs/**/*
 !native_rust/assets/**/*
 

@@ -18,10 +18,14 @@
   </p>
 
   <p align="center">
-    <a href="https://github.com/Tayen15/RadioBOSS-Controller/releases/latest"><strong>Unduh CastDeck</strong></a> &nbsp;·&nbsp;
+    <a href="https://casterhub.oktaa.my.id/download"><strong>Unduh CastDeck</strong></a> &nbsp;·&nbsp;
+    <a href="https://casterhub.oktaa.my.id"><strong>Portal CasterHub</strong></a> &nbsp;·&nbsp;
     <a href="#panduan-setup-radioboss">Panduan Setup</a> &nbsp;·&nbsp;
     <a href="#pengembangan-lokal">Pengembangan</a>
   </p>
+
+  <br />
+  <img src="assets/og-github.png" alt="CastDeck & CasterHub Banner" width="760" />
 
 </div>
 

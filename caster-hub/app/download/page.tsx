@@ -9,6 +9,20 @@ export const metadata: Metadata = {
   title: "CastDeck — Konsol Siaran Native untuk RadioBOSS",
   description:
     "Unduh CastDeck untuk Windows dan Linux. Cari lagu lebih cepat, simpan cache MP3 320kbps otomatis, kontrol dari Mini Mode atau HP via Wi-Fi studio.",
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    siteName: "CastDeck",
+    title: "CastDeck — Konsol Siaran Native untuk RadioBOSS",
+    description:
+      "Unduh CastDeck untuk Windows dan Linux. Cari lagu lebih cepat, simpan cache MP3 320kbps otomatis, kontrol dari Mini Mode atau HP via Wi-Fi studio.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CastDeck — Konsol Siaran Native untuk RadioBOSS",
+    description:
+      "Unduh CastDeck untuk Windows dan Linux. Cari lagu lebih cepat, simpan cache MP3 320kbps otomatis, kontrol dari Mini Mode atau HP via Wi-Fi studio.",
+  },
 };
 
 export const revalidate = 600;

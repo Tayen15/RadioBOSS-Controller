@@ -61,6 +61,7 @@ pub fn spawn_stream_server(state: StreamServerState) {
             .route("/mobile", get(mobile_webapp_handler))
             .route("/mobile/", get(mobile_webapp_handler))
             .route("/mobile/manifest.json", get(mobile_manifest_handler))
+            .route("/mobile/icon.png", get(mobile_icon_handler))
             .route("/api/mobile/ws", get(mobile_ws_handler))
             .route("/api/mobile/state", get(mobile_state_handler))
             .route("/api/mobile/search", get(mobile_search_handler))
@@ -114,7 +115,15 @@ async fn mobile_manifest_handler() -> impl IntoResponse {
         "display": "standalone",
         "background_color": "#09090B",
         "theme_color": "#09090B",
-        "description": "Mobile Studio Companion untuk CastDeck"
+        "description": "Mobile Studio Companion untuk CastDeck",
+        "icons": [
+            {
+                "src": "/mobile/icon.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any maskable"
+            }
+        ]
     });
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -122,6 +131,17 @@ async fn mobile_manifest_handler() -> impl IntoResponse {
         "application/manifest+json".parse().unwrap(),
     );
     (StatusCode::OK, headers, manifest.to_string())
+}
+
+async fn mobile_icon_handler() -> impl IntoResponse {
+    const LOGO_PNG: &[u8] = include_bytes!("../../assets/logo.png");
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+    headers.insert(
+        header::CACHE_CONTROL,
+        "public, max-age=86400".parse().unwrap(),
+    );
+    (StatusCode::OK, headers, LOGO_PNG)
 }
 
 async fn mobile_ws_handler(

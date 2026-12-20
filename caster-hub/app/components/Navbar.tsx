@@ -18,23 +18,20 @@ export function Navbar({ activeStationsOnline = 0, currentPath = "/" }: NavbarPr
       <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-5 min-w-0">
           <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
-            <span className="h-7 w-7 rounded-lg bg-amberSignal/15 border border-amberSignal/35 flex items-center justify-center text-amberSignal group-hover:bg-amberSignal group-hover:text-carbon transition-colors">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-                <path d="M16.24 7.76a6 6 0 0 1 0 8.49" />
-                <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
-              </svg>
-            </span>
+            <svg
+              width="28"
+              height="28"
+              viewBox="0 0 128 128"
+              fill="none"
+              aria-hidden="true"
+              className="shrink-0 transition-transform duration-200 group-hover:scale-105"
+            >
+              <rect x="4" y="4" width="120" height="120" rx="28" fill="#121218" stroke="#2A2A35" strokeWidth="3" />
+              <path d="M65.2 41.0A26 26 0 1 0 65.2 87.0" stroke="#F4F4F6" strokeWidth="11.5" strokeLinecap="round" />
+              <path d="M64.5 57.1A17 17 0 0 1 64.5 70.9" stroke="#F59E0B" strokeWidth="9" strokeLinecap="round" />
+              <path d="M79.0 46.0A35 35 0 0 1 79.0 82.0" stroke="#F59E0B" strokeWidth="9" strokeLinecap="round" />
+              <path d="M91.9 32.8A53 53 0 0 1 91.9 95.2" stroke="#F59E0B" strokeWidth="9" strokeLinecap="round" />
+            </svg>
             <div className="flex items-baseline gap-1.5">
               <span className="font-extrabold text-sm tracking-tight text-white">
                 CasterHub

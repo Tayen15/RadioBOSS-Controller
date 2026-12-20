@@ -9,25 +9,18 @@ export function DownloadNavbar({ version }: DownloadNavbarProps) {
     <header className="sticky top-0 z-50 border-b border-borderLine/80 bg-carbon/85 backdrop-blur-md">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         <Link href="/download" className="flex items-center gap-2.5 group">
-          <span className="h-8 w-8 rounded-lg bg-amberSignal/15 border border-amberSignal/40 flex items-center justify-center text-amberSignal group-hover:bg-amberSignal group-hover:text-carbon transition-colors">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-              <path d="M16.24 7.76a6 6 0 0 1 0 8.49" />
-              <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-              <path d="M4.93 19.07a10 10 0 0 1 0-14.14" />
-            </svg>
-          </span>
+          <svg
+            width="30"
+            height="30"
+            viewBox="0 0 128 128"
+            fill="none"
+            aria-hidden="true"
+            className="shrink-0 transition-transform duration-200 group-hover:scale-105"
+          >
+            <rect x="4" y="4" width="120" height="120" rx="28" fill="#121218" stroke="#2A2A35" strokeWidth="3" />
+            <path d="M84 39.5A34 34 0 1 0 84 88.5" stroke="#F4F4F6" strokeWidth="13" strokeLinecap="round" />
+            <path d="M58 49.5C58 46.8 60.9 45.1 63.2 46.5L85.4 60.0C87.6 61.3 87.6 64.7 85.4 66.0L63.2 79.5C60.9 80.9 58 79.2 58 76.5V49.5Z" fill="#F59E0B" />
+          </svg>
           <div className="flex items-baseline gap-2">
             <span className="font-bold text-base tracking-tight text-white">CastDeck</span>
             <span className="font-mono text-[11px] text-zinc-500">v{version}</span>
