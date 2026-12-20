@@ -132,8 +132,9 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
                             egui::ScrollArea::vertical()
                                 .id_salt("settings_content_scroll")
                                 .max_height(472.0)
+                                .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                                    ui.set_width(pane_w);
+                                    ui.set_width((pane_w - 14.0).max(320.0));
                                     match app.settings_tab {
                                         SettingsTab::Connection => render_connection_tab(ui, app),
                                         SettingsTab::Broadcast => render_broadcast_tab(ui, app),
@@ -324,30 +325,46 @@ fn section_label(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
 }
 
+/// Consistent full-width settings card so every group box aligns edge-to-edge across all tabs.
+fn setting_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let target_w = (ui.available_width() - 4.0).max(320.0);
+    setting_group_frame().show(ui, |ui| {
+        let inner_w = (target_w - 28.0).max(280.0);
+        ui.set_min_width(inner_w);
+        ui.set_max_width(inner_w);
+        add_contents(ui);
+    });
+}
+
 fn toggle_row(
     ui: &mut egui::Ui,
     title: &str,
     subtitle: &str,
     value: &mut bool,
 ) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.set_max_width((ui.available_width() - 56.0).max(180.0));
-            ui.label(semibold_text(title, 12.5, TEXT_PRIMARY));
-            if !subtitle.is_empty() {
-                ui.label(semibold_text(subtitle, 11.0, TEXT_SECONDARY));
-            }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            studio_toggle(ui, value);
-        });
-    });
+    let row_w = ui.available_width();
+    ui.allocate_ui_with_layout(
+        egui::vec2(row_w, 34.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.set_max_width((row_w - 58.0).max(180.0));
+                ui.label(semibold_text(title, 12.5, TEXT_PRIMARY));
+                if !subtitle.is_empty() {
+                    ui.label(semibold_text(subtitle, 11.0, TEXT_SECONDARY));
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                studio_toggle(ui, value);
+            });
+        },
+    );
 }
 
 fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     section_label(ui, "Server Web Remote API");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.label(semibold_text("Host / IP Address", 11.5, TEXT_SECONDARY));
         ui.add_sized(
             [ui.available_width(), 30.0],
@@ -355,12 +372,13 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         );
         ui.add_space(8.0);
 
+        let total_w = ui.available_width();
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(semibold_text("Port", 11.5, TEXT_SECONDARY));
                 let mut port_str = app.draft_config.radioboss_port.to_string();
                 if ui
-                    .add_sized([110.0, 30.0], egui::TextEdit::singleline(&mut port_str))
+                    .add_sized([100.0, 30.0], egui::TextEdit::singleline(&mut port_str))
                     .changed()
                 {
                     if let Ok(p) = port_str.trim().parse::<u16>() {
@@ -368,12 +386,13 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     }
                 }
             });
-            ui.add_space(12.0);
+            ui.add_space(10.0);
             ui.vertical(|ui| {
                 ui.label(semibold_text("Password Remote Control", 11.5, TEXT_SECONDARY));
+                let pw_w = (total_w - 190.0).max(140.0);
                 ui.horizontal(|ui| {
                     ui.add_sized(
-                        [240.0, 30.0],
+                        [pw_w, 30.0],
                         egui::TextEdit::singleline(&mut app.draft_config.radioboss_password)
                             .password(!app.show_rb_password),
                     );
@@ -387,7 +406,7 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         });
 
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if amber_button(ui, "Tes Koneksi Live").clicked() {
                 let test_cfg = app.draft_config.clone();
                 app.send_cmd(AppCommand::PingRadioBoss(test_cfg));
@@ -405,7 +424,7 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
     ui.add_space(12.0);
     section_label(ui, "Target Tab Playlist");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             let is_auto = app.draft_config.target_playlist_tab.is_empty();
             if ui
@@ -428,7 +447,7 @@ fn render_connection_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 fn render_broadcast_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     if let Some(ref specs) = app.system_specs.clone() {
         section_label(ui, "Rekomendasi Perangkat");
-        setting_group_frame().show(ui, |ui| {
+        setting_card(ui, |ui| {
             ui.horizontal(|ui| {
                 status_pill(
                     ui,
@@ -483,7 +502,7 @@ fn render_broadcast_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     }
 
     section_label(ui, "Kualitas & Normalisasi Audio");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.label(semibold_text("Bitrate Transcode MP3", 12.5, TEXT_PRIMARY));
         ui.label(semibold_text(
             "Menentukan kualitas audio saat menyimpan cache atau merelai stream",
@@ -492,7 +511,6 @@ fn render_broadcast_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         ));
         ui.add_space(6.0);
 
-        // Segmented pill strip matching reference image
         Frame::NONE
             .fill(Color32::from_rgb(18, 18, 22))
             .corner_radius(CornerRadius::same(7))
@@ -504,7 +522,8 @@ fn render_broadcast_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     ("192k", "192 kbps"),
                     ("128k", "128 kbps"),
                 ];
-                let seg_w = ((ui.available_width() - 12.0) / 4.0).max(70.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let seg_w = ((ui.available_width() - 14.0) / 4.0).floor().max(64.0);
                 ui.horizontal(|ui| {
                     for (val, lbl) in bitrates {
                         let active = app.draft_config.audio_quality == val;
@@ -535,7 +554,7 @@ fn render_broadcast_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
     ui.add_space(12.0);
     section_label(ui, "Format Judul Siaran");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         let modes = [
             TitleFormatMode::RadiobossNative,
             TitleFormatMode::ArtistTitle,
@@ -565,14 +584,17 @@ fn render_broadcast_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
 fn render_storage_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     section_label(ui, "Lokasi Penyimpanan");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.label(semibold_text("Folder Cache Audio MP3", 12.0, TEXT_PRIMARY));
-        ui.label(mono_text(&app.cache_stats.cache_dir, 10.5, SIGNAL_CYAN));
+        ui.add(
+            egui::Label::new(mono_text(&app.cache_stats.cache_dir, 10.5, SIGNAL_CYAN)).truncate(),
+        );
         ui.add_space(4.0);
+        let edit_w = (ui.available_width() - 180.0).max(160.0);
         ui.horizontal(|ui| {
-            ui.add(
+            ui.add_sized(
+                [edit_w, 28.0],
                 egui::TextEdit::singleline(&mut app.draft_config.custom_cache_dir)
-                    .desired_width(250.0)
                     .hint_text("Default AppData / Portable"),
             );
             if slate_button(ui, "Pilih").clicked() {
@@ -589,12 +611,14 @@ fn render_storage_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
         ui.add_space(10.0);
         ui.label(semibold_text("Folder Database SQLite", 12.0, TEXT_PRIMARY));
-        ui.label(mono_text(&app.cache_stats.storage_dir, 10.5, SIGNAL_CYAN));
+        ui.add(
+            egui::Label::new(mono_text(&app.cache_stats.storage_dir, 10.5, SIGNAL_CYAN)).truncate(),
+        );
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.add(
+            ui.add_sized(
+                [edit_w, 28.0],
                 egui::TextEdit::singleline(&mut app.draft_config.custom_data_dir)
-                    .desired_width(250.0)
                     .hint_text("Default AppData / Portable"),
             );
             if slate_button(ui, "Pilih").clicked() {
@@ -612,7 +636,7 @@ fn render_storage_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
     ui.add_space(12.0);
     section_label(ui, "Kuota & Pembersihan Otomatis");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(semibold_text(
                 format!(
@@ -652,7 +676,8 @@ fn render_storage_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     (10240, "10 GB"),
                     (0, "Tanpa Batas"),
                 ];
-                let seg_w = ((ui.available_width() - 18.0) / 6.0).max(54.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let seg_w = ((ui.available_width() - 22.0) / 6.0).floor().max(48.0);
                 ui.horizontal(|ui| {
                     for (mb, lbl) in limits {
                         let active = app.draft_config.max_cache_size_mb == mb;
@@ -701,7 +726,7 @@ fn render_storage_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     if !cached_only.is_empty() {
         ui.add_space(12.0);
         section_label(ui, "Lagu Tersimpan di Disk");
-        setting_group_frame().show(ui, |ui| {
+        setting_card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(semibold_text(
                     "Diputar instan tanpa mengunduh ulang.",
@@ -811,11 +836,11 @@ fn render_storage_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
 fn render_casterhub_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     section_label(ui, "Identitas Stasiun");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.label(semibold_text("Station ID (Zero-PII)", 11.5, TEXT_SECONDARY));
-        ui.label(mono_text(&app.station_hash, 10.5, SIGNAL_CYAN));
+        ui.add(egui::Label::new(mono_text(&app.station_hash, 10.5, SIGNAL_CYAN)).truncate());
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if copy_feedback_button(ui, "copy_station_id_btn", "Salin ID", "Tersalin!") {
                 ctx.copy_text(app.station_hash.clone());
             }
@@ -831,7 +856,7 @@ fn render_casterhub_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut RadioC
 
     ui.add_space(12.0);
     section_label(ui, "Telemetri & Fitur Online");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         toggle_row(
             ui,
             "Telemetri Anonim & Global Charts",
@@ -856,7 +881,7 @@ fn render_casterhub_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut RadioC
 
     ui.add_space(12.0);
     section_label(ui, "Profil Publik & Server");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.label(semibold_text("Nama Stasiun Publik (Opsional)", 11.5, TEXT_SECONDARY));
         ui.add_sized(
             [ui.available_width(), 28.0],
@@ -883,7 +908,7 @@ fn render_casterhub_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut RadioC
 
 fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     section_label(ui, "Tentang Aplikasi");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.horizontal(|ui| {
             if let Some(ref tex) = app.logo_texture {
                 ui.add(
@@ -971,7 +996,7 @@ fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
     ui.add_space(12.0);
     section_label(ui, "Jaringan & Reset");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.label(semibold_text("Port Stream Relay Lokal / LAN", 12.0, TEXT_PRIMARY));
         ui.label(semibold_text(
             "Memerlukan restart aplikasi jika nomor port diubah",
@@ -1013,7 +1038,7 @@ fn render_mobile_remote_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     };
 
     section_label(ui, "Pendamping Seluler (Wi-Fi LAN)");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         toggle_row(
             ui,
             "Aktifkan Mobile Companion WebApp",
@@ -1031,9 +1056,9 @@ fn render_mobile_remote_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         );
     });
 
-    ui.add_space(10.0);
+    ui.add_space(12.0);
     section_label(ui, "Pairing & Keamanan PIN");
-    setting_group_frame().show(ui, |ui| {
+    setting_card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(semibold_text("PIN Akses (6 digit)", 12.0, TEXT_PRIMARY));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1073,15 +1098,17 @@ fn render_mobile_remote_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
         ui.add_space(10.0);
 
         if app.draft_config.enable_mobile_companion {
+            let right_w = (ui.available_width() - 146.0).max(180.0);
             ui.horizontal_top(|ui| {
-                // Crisp vector-painted QR Code
-                render_qr_code(ui, &mobile_url, 148.0);
+                render_qr_code(ui, &mobile_url, 132.0);
                 ui.add_space(14.0);
                 ui.vertical(|ui| {
+                    ui.set_min_width(right_w);
+                    ui.set_max_width(right_w);
                     ui.label(semibold_text("Scan QR dari Kamera HP", 12.5, TEXT_PRIMARY));
                     ui.add_space(3.0);
                     ui.label(semibold_text(
-                        "Pastikan HP berada di jaringan Wi-Fi yang sama dengan komputer studio. URL di bawah otomatis memasukkan PIN.",
+                        "Pastikan HP berada di Wi-Fi yang sama dengan PC studio. URL otomatis memasukkan PIN.",
                         11.0,
                         TEXT_SECONDARY,
                     ));
@@ -1092,16 +1119,22 @@ fn render_mobile_remote_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                         .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin::symmetric(8, 6))
                         .show(ui, |ui| {
-                            ui.label(mono_text(&mobile_url, 10.5, SIGNAL_CYAN));
+                            ui.set_max_width((right_w - 18.0).max(140.0));
+                            ui.add(
+                                egui::Label::new(mono_text(&mobile_url, 10.5, SIGNAL_CYAN))
+                                    .truncate(),
+                            );
                         });
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        copy_feedback_button(
+                    ui.horizontal_wrapped(|ui| {
+                        if copy_feedback_button(
                             ui,
-                            "Salin URL Pairing",
-                            &mobile_url,
                             "mobile_url_copy",
-                        );
+                            "Salin URL Pairing",
+                            "Tersalin!",
+                        ) {
+                            ui.ctx().copy_text(mobile_url.clone());
+                        }
                         if slate_button(ui, "Buka di Browser").clicked() {
                             system_service::open_in_system(&mobile_url);
                         }
