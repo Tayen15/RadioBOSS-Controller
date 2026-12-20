@@ -11,7 +11,7 @@ export const AirplayEventSchema = z.object({
   thumbnail_url: z.string().optional().default(""),
   duration_seconds: z.number().int().nonnegative().default(0),
   duration_formatted: z.string().default("00:00"),
-  action_type: z.enum(["queue_next", "queue_bottom", "cache_download"]).default("queue_bottom"),
+  action_type: z.enum(["queue_next", "play_next", "queue_bottom", "cache_download"]).default("queue_bottom"),
   time_belt: z.enum(["morning", "afternoon", "night"]).default("morning"),
   timestamp: z.number().positive(),
 });

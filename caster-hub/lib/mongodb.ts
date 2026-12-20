@@ -30,6 +30,8 @@ export async function getDb() {
     return connectedClient.db("casterhub");
   } catch (err) {
     console.error("MongoDB connection error:", err);
+    globalWithMongo._mongoClientPromise = undefined;
+    clientPromise = null;
     return null;
   }
 }

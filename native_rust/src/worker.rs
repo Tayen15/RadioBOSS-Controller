@@ -1132,7 +1132,7 @@ async fn execute_queue(
             }
             let cleaned = clean_broadcast_title(&track.title);
             let action_type = if pos == 1 || pos == -2 {
-                "play_next"
+                "queue_next"
             } else {
                 "queue_bottom"
             };

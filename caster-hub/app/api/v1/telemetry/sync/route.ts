@@ -103,6 +103,7 @@ export async function POST(request: Request) {
             artist: evt.artist,
             album: evt.album,
             genre: evt.genre,
+            thumbnail_url: evt.thumbnail_url || "",
             duration_seconds: evt.duration_seconds,
             action_type: evt.action_type,
             time_belt: evt.time_belt,
