@@ -110,10 +110,41 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
             app.toggle_mini_mode(&ctx);
         }
 
-        if app.update_dl_status.state == UpdateDownloadState::Downloaded
-            && restart_update_button(ui).clicked()
-        {
-            app.send_cmd(AppCommand::InstallUpdate);
+        match app.update_dl_status.state {
+            UpdateDownloadState::Downloaded => {
+                if restart_update_button(ui).clicked() {
+                    app.send_cmd(AppCommand::InstallUpdate);
+                }
+            }
+            UpdateDownloadState::Downloading => {
+                let pct = (app.update_dl_status.progress * 100.0).clamp(0.0, 100.0);
+                let lbl = format!("Installing update {pct:.0}%");
+                let ver_tip = app
+                    .update_check
+                    .as_ref()
+                    .map(|u| format!("Mengunduh pembaruan v{}...", u.latest_version))
+                    .unwrap_or_else(|| "Mengunduh pembaruan...".to_string());
+                if slate_button(ui, &lbl).on_hover_text(ver_tip).clicked() {
+                    app.draft_config = app.config.clone();
+                    app.settings_tab = crate::app::SettingsTab::System;
+                    app.is_settings_open = true;
+                }
+            }
+            _ => {
+                if let Some(ref upd) = app.update_check {
+                    if upd.update_available {
+                        let lbl = format!("Update v{}", upd.latest_version);
+                        if slate_button(ui, &lbl)
+                            .on_hover_text("Pembaruan tersedia — klik untuk detail")
+                            .clicked()
+                        {
+                            app.draft_config = app.config.clone();
+                            app.settings_tab = crate::app::SettingsTab::System;
+                            app.is_settings_open = true;
+                        }
+                    }
+                }
+            }
         }
     });
 
