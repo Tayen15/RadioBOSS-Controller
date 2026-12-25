@@ -4,4 +4,4 @@ pub mod radioboss;
 pub mod system;
 pub mod track;
 
-pub const APP_VERSION: &str = "1.2.1";
+pub const APP_VERSION: &str = "1.3.0";
