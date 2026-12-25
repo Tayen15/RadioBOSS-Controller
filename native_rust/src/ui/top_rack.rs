@@ -285,15 +285,28 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                                     app.is_editing_cast_title = false;
                                 }
                             } else {
-                                let edit_btn_reserve =
-                                    if app.rb_status.connected { 92.0 } else { 8.0 };
+                                let has_active_track = np
+                                    .as_ref()
+                                    .map(|n| {
+                                        let t = n.title.trim();
+                                        !t.is_empty()
+                                            && t != "Standby"
+                                            && t != "RadioBOSS belum terhubung"
+                                            && t != "Tidak ada lagu yang sedang diputar"
+                                    })
+                                    .unwrap_or(false);
+                                let action_reserve = if app.rb_status.connected {
+                                    if has_active_track { 154.0 } else { 92.0 }
+                                } else {
+                                    8.0
+                                };
                                 let title_txt = np
                                     .as_ref()
                                     .map(|n| n.title.as_str())
                                     .unwrap_or("RadioBOSS belum terhubung");
                                 ui.allocate_ui_with_layout(
                                     egui::vec2(
-                                        (ui.available_width() - edit_btn_reserve).max(80.0),
+                                        (ui.available_width() - action_reserve).max(72.0),
                                         22.0,
                                     ),
                                     egui::Layout::left_to_right(egui::Align::Center),
@@ -313,6 +326,7 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
+                                            ui.spacing_mut().item_spacing.x = 6.0;
                                             if ui
                                                 .add(
                                                     egui::Button::new(semibold_text(
@@ -323,6 +337,7 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                                                     .fill(CONTROL_BG)
                                                     .corner_radius(CornerRadius::same(6)),
                                                 )
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
                                                 .clicked()
                                             {
                                                 app.cast_title_input = np
@@ -330,6 +345,19 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                                                     .map(|n| n.title.clone())
                                                     .unwrap_or_default();
                                                 app.is_editing_cast_title = true;
+                                            }
+
+                                            if has_active_track
+                                                && crate::ui::theme::copy_feedback_button(
+                                                    ui,
+                                                    "onair_copy_title",
+                                                    "Salin",
+                                                    "Tersalin!",
+                                                )
+                                            {
+                                                if let Some(ref info) = np {
+                                                    ui.ctx().copy_text(info.title.clone());
+                                                }
                                             }
                                         },
                                     );

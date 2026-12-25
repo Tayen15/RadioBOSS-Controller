@@ -142,7 +142,7 @@ export default async function StationsPage() {
                   href={`/station/${st.station_hash}`}
                   className="w-full bg-surfaceControl hover:bg-amberSignal hover:text-carbon text-zinc-200 border border-borderLine hover:border-amberSignal font-semibold text-xs py-2.5 px-3 rounded-xl text-center transition-colors inline-flex items-center justify-center gap-2"
                 >
-                  <span>Dengar Live &amp; Kirim Request</span>
+                  <span>Lihat Profil Studio</span>
                   <svg
                     width="13"
                     height="13"

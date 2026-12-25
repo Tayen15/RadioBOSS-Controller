@@ -75,6 +75,7 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
                                 (SettingsTab::Storage, "Penyimpanan & Disk"),
                                 (SettingsTab::CasterHub, "CasterHub Cloud"),
                                 (SettingsTab::MobileRemote, "Mobile Remote"),
+                                (SettingsTab::Shortcuts, "Pintasan Keyboard"),
                                 (SettingsTab::System, "Sistem & Info"),
                             ];
 
@@ -117,6 +118,7 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
                                 SettingsTab::Storage => "Penyimpanan & Disk",
                                 SettingsTab::CasterHub => "CasterHub Cloud",
                                 SettingsTab::MobileRemote => "Mobile Remote",
+                                SettingsTab::Shortcuts => "Pintasan Keyboard",
                                 SettingsTab::System => "Sistem & Info",
                             };
                             ui.allocate_ui_with_layout(
@@ -154,6 +156,7 @@ pub fn render_settings_modal(ctx: &egui::Context, app: &mut RadioCasterApp) {
                                         SettingsTab::MobileRemote => {
                                             render_mobile_remote_tab(ui, app)
                                         }
+                                        SettingsTab::Shortcuts => render_shortcuts_tab(ui),
                                         SettingsTab::System => render_system_tab(ui, app),
                                     }
                                 });
@@ -308,6 +311,17 @@ fn sidebar_tab_button(
                 egui::StrokeKind::Inside,
             );
             p.circle_filled(icon_c + egui::vec2(0.0, 3.8), 1.0, col);
+        }
+        SettingsTab::Shortcuts => {
+            let key_r = egui::Rect::from_center_size(icon_c, egui::vec2(13.0, 9.0));
+            p.rect_stroke(key_r, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
+            p.circle_filled(icon_c + egui::vec2(-3.0, -1.2), 0.9, col);
+            p.circle_filled(icon_c + egui::vec2(0.0, -1.2), 0.9, col);
+            p.circle_filled(icon_c + egui::vec2(3.0, -1.2), 0.9, col);
+            p.line_segment(
+                [icon_c + egui::vec2(-3.0, 2.0), icon_c + egui::vec2(3.0, 2.0)],
+                stroke,
+            );
         }
         SettingsTab::System => {
             p.circle_stroke(icon_c, 5.5, stroke);
@@ -934,7 +948,7 @@ fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                     status_pill(ui, &format!("v{APP_VERSION}"), AMBER_PRIMARY);
                 });
                 ui.label(semibold_text(
-                    "Copyright © 2026 CastDeck • Tayen",
+                    "Copyright © 2026 CastDeck • oktaamyid",
                     11.5,
                     TEXT_SECONDARY,
                 ));
@@ -1000,6 +1014,10 @@ fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                 } else if slate_button(ui, "Cek Pembaruan").clicked() {
                     app.send_cmd(AppCommand::CheckForUpdates { manual: true });
                 }
+                if slate_button(ui, "Yang Baru").clicked() {
+                    app.is_settings_open = false;
+                    app.is_changelog_open = true;
+                }
                 if slate_button(ui, "Panduan Cepat").clicked() {
                     app.is_settings_open = false;
                     app.onboarding_step = 0;
@@ -1007,6 +1025,17 @@ fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                 }
             });
         });
+    });
+
+    ui.add_space(12.0);
+    section_label(ui, "Discord Rich Presence");
+    setting_card(ui, |ui| {
+        toggle_row(
+            ui,
+            "Tampilkan Aktivitas di Discord (Show / Hide)",
+            "Bagikan judul lagu On-Air atau status standby studio di profil Discord Anda",
+            &mut app.draft_config.enable_discord_rpc,
+        );
     });
 
     ui.add_space(12.0);
@@ -1036,6 +1065,61 @@ fn render_system_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
             });
         });
     });
+}
+
+fn render_shortcuts_tab(ui: &mut egui::Ui) {
+    let groups: &[(&str, &[(&str, &str)])] = &[
+        (
+            "Navigasi & Pencarian",
+            &[
+                ("Ctrl + F / Ctrl + K", "Fokus langsung ke kolom Cari Lagu"),
+                ("Ketik di Cari Lagu", "Mencari lagu otomatis tanpa perlu menekan Enter"),
+                ("Enter", "Langsung cari lagu atau proses tautan YouTube"),
+                ("Ctrl + M", "Beralih antara tampilan penuh dan Mini Mode"),
+                ("Ctrl + ,", "Buka atau tutup dialog Pengaturan"),
+                ("Esc", "Tutup dialog atau modal yang sedang terbuka"),
+            ],
+        ),
+        (
+            "Pratinjau & Aksi Cepat Lagu",
+            &[
+                ("Space", "Putar atau jeda audio pratinjau headphone"),
+                ("Klik Kiri (Baris Lagu)", "Muat lagu ke Deck Persiapan untuk pratinjau & kirim"),
+                (
+                    "Klik Kanan (Baris Lagu)",
+                    "Menu cepat: Putar Berikutnya, Tambah Antrean, Cue & Lirik, Salin Artis - Judul",
+                ),
+            ],
+        ),
+    ];
+
+    for (g_idx, (group_title, items)) in groups.iter().enumerate() {
+        if g_idx > 0 {
+            ui.add_space(12.0);
+        }
+        section_label(ui, group_title);
+        setting_card(ui, |ui| {
+            for (idx, (keys, desc)) in items.iter().enumerate() {
+                if idx > 0 {
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                }
+                ui.horizontal(|ui| {
+                    Frame::NONE
+                        .fill(Color32::from_rgb(24, 24, 30))
+                        .stroke(Stroke::new(1.0, Color32::from_rgb(48, 48, 58)))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.label(mono_text(*keys, 11.0, AMBER_PRIMARY));
+                        });
+                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(semibold_text(*desc, 11.5, TEXT_PRIMARY)).wrap());
+                });
+            }
+        });
+    }
 }
 
 fn render_mobile_remote_tab(ui: &mut egui::Ui, app: &mut RadioCasterApp) {

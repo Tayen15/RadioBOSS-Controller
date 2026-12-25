@@ -51,6 +51,7 @@ export interface StationItem {
     video_id?: string;
     title?: string;
     artist?: string;
+    thumbnail_url?: string;
     duration?: string;
   } | null;
 }
@@ -592,6 +593,48 @@ export async function getStationDetailData(stationId: string): Promise<StationDe
       .toArray()
       .catch(() => []),
   ]);
+
+  // If now_playing lacks a cover URL, resolve it from recent_tracks or tracks_catalog by title
+  if (station.now_playing?.title && !station.now_playing.thumbnail_url) {
+    const npTitleLower = station.now_playing.title.trim().toLowerCase();
+    const fromRecent = recentDocs.find(
+      (r) => String(r.title || "").trim().toLowerCase() === npTitleLower
+    );
+    if (fromRecent) {
+      const resolved = resolveThumbnailUrl(
+        fromRecent.thumbnail_url,
+        String(fromRecent.video_id || "")
+      );
+      if (resolved) {
+        station.now_playing = { ...station.now_playing, thumbnail_url: resolved };
+      }
+    } else {
+      const escaped = station.now_playing.title
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const catalogHit = await db
+        .collection("tracks_catalog")
+        .findOne(
+          {
+            $or: [
+              { title: { $regex: `^${escaped}$`, $options: "i" } },
+              { master_clean_title: { $regex: `^${escaped}$`, $options: "i" } },
+            ],
+          },
+          { projection: { video_id: 1, thumbnail_url: 1 } }
+        )
+        .catch(() => null);
+      if (catalogHit) {
+        const resolved = resolveThumbnailUrl(
+          catalogHit.thumbnail_url,
+          String(catalogHit.video_id || "")
+        );
+        if (resolved) {
+          station.now_playing = { ...station.now_playing, thumbnail_url: resolved };
+        }
+      }
+    }
+  }
 
   const recent_tracks = recentDocs.map((e) => {
     const vid = String(e.video_id || "");

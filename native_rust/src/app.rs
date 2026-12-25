@@ -19,7 +19,8 @@ use crate::models::APP_VERSION;
 use crate::services::audio_player::AudioPlayerService;
 use crate::services::mobile_hub::MobileHub;
 use crate::ui::theme::{
-    configure_studio_theme, mono_text, BORDER_COLOR, CHASSIS_BG, TEXT_MUTED, TEXT_SECONDARY,
+    configure_studio_theme, ensure_cjk_fonts_for_text, mono_text, ui_thumb_uri, BORDER_COLOR,
+    CHASSIS_BG, TEXT_MUTED, TEXT_SECONDARY,
 };
 use crate::ui::toast::{render_toasts, ToastItem};
 
@@ -53,6 +54,7 @@ pub enum SettingsTab {
     Storage,
     CasterHub,
     MobileRemote,
+    Shortcuts,
     System,
 }
 
@@ -93,6 +95,7 @@ pub struct RadioCasterApp {
     // Discovery & Omnibox
     pub omnibox_input: String,
     pub last_search_query: String,
+    pub search_debounce_deadline: Option<std::time::Instant>,
     pub search_results: Vec<TrackItem>,
     pub selected_track: Option<TrackItem>,
     pub edit_title: String,
@@ -145,6 +148,7 @@ pub struct RadioCasterApp {
     pub is_onboarding_dj_prompt: bool,
     pub onboarding_step: u8,
     pub onboarding_checked: bool,
+    pub is_changelog_open: bool,
     pub is_mini_mode: bool,
     pub saved_full_size: egui::Vec2,
     pub settings_tab: SettingsTab,
@@ -200,6 +204,7 @@ impl RadioCasterApp {
             cast_title_input: String::new(),
             omnibox_input: String::new(),
             last_search_query: String::new(),
+            search_debounce_deadline: None,
             search_results: Vec::new(),
             selected_track: None,
             edit_title: String::new(),
@@ -242,6 +247,7 @@ impl RadioCasterApp {
             is_onboarding_dj_prompt: false,
             onboarding_step: 0,
             onboarding_checked: false,
+            is_changelog_open: false,
             is_mini_mode: false,
             saved_full_size: egui::vec2(1360.0, 860.0),
             settings_tab: SettingsTab::Connection,
@@ -355,13 +361,53 @@ impl RadioCasterApp {
         }
     }
 
-    fn process_events(&mut self) {
+    fn evict_replaced_thumbnails(
+        ctx: &egui::Context,
+        old_tracks: &[TrackItem],
+        new_tracks: &[TrackItem],
+        selected: Option<&TrackItem>,
+    ) {
+        let mut keep: HashSet<String> = new_tracks
+            .iter()
+            .filter_map(|t| t.thumbnail_url.as_deref().map(ui_thumb_uri))
+            .collect();
+        if let Some(sel) = selected {
+            if let Some(ref u) = sel.thumbnail_url {
+                keep.insert(ui_thumb_uri(u));
+            }
+        }
+        for old in old_tracks {
+            if let Some(ref u) = old.thumbnail_url {
+                let uri = ui_thumb_uri(u);
+                if !keep.contains(&uri) {
+                    ctx.forget_image(&uri);
+                }
+            }
+        }
+    }
+
+    fn check_cjk_in_tracks(ctx: &egui::Context, tracks: &[TrackItem]) {
+        for t in tracks {
+            ensure_cjk_fonts_for_text(ctx, &t.title);
+            for a in &t.artists {
+                ensure_cjk_fonts_for_text(ctx, a);
+            }
+        }
+    }
+
+    fn process_events(&mut self, ctx: &egui::Context) {
         while let Ok(evt) = self.evt_rx.try_recv() {
             match evt {
                 AppEvent::StatusUpdated { status } => {
+                    if let Some(ref np) = status.now_playing {
+                        ensure_cjk_fonts_for_text(ctx, &np.title);
+                    }
                     self.rb_status = status;
                 }
                 AppEvent::PlaylistUpdated { tracks } => {
+                    for p in &tracks {
+                        ensure_cjk_fonts_for_text(ctx, &p.title);
+                    }
                     self.playlist_tracks = tracks;
                 }
                 AppEvent::TabsUpdated { tabs, notify: _ } => {
@@ -369,29 +415,62 @@ impl RadioCasterApp {
                         self.available_tabs = tabs.available_tabs.clone();
                     }
                     self.is_tabs_synced = tabs.is_synced;
-                    if self.active_tab.is_empty() && !tabs.active_tab.is_empty() {
-                        // keep auto mode or reflect synced active
-                    }
                 }
                 AppEvent::SearchResults { results } => {
+                    Self::check_cjk_in_tracks(ctx, &results);
+                    Self::evict_replaced_thumbnails(
+                        ctx,
+                        &self.search_results,
+                        &results,
+                        self.selected_track.as_ref(),
+                    );
                     self.search_results = results;
                 }
                 AppEvent::UrlResolved {
                     track,
                     queued_playlist_tracks,
                 } => {
+                    ensure_cjk_fonts_for_text(ctx, &track.title);
                     if let Some(pl_tracks) = queued_playlist_tracks {
-                        self.search_results = pl_tracks.clone();
+                        Self::check_cjk_in_tracks(ctx, &pl_tracks);
+                        Self::evict_replaced_thumbnails(
+                            ctx,
+                            &self.search_results,
+                            &pl_tracks,
+                            self.selected_track.as_ref(),
+                        );
+                        self.search_results = pl_tracks;
                     }
                     self.select_track(track);
                 }
                 AppEvent::RecommendationsLoaded(tracks) => {
+                    Self::check_cjk_in_tracks(ctx, &tracks);
+                    Self::evict_replaced_thumbnails(
+                        ctx,
+                        &self.recommendations,
+                        &tracks,
+                        self.selected_track.as_ref(),
+                    );
                     self.recommendations = tracks;
                 }
                 AppEvent::ArtistTracksLoaded(tracks) => {
+                    Self::check_cjk_in_tracks(ctx, &tracks);
+                    Self::evict_replaced_thumbnails(
+                        ctx,
+                        &self.artist_tracks,
+                        &tracks,
+                        self.selected_track.as_ref(),
+                    );
                     self.artist_tracks = tracks;
                 }
                 AppEvent::MoodTracksLoaded(tracks) => {
+                    Self::check_cjk_in_tracks(ctx, &tracks);
+                    Self::evict_replaced_thumbnails(
+                        ctx,
+                        &self.mood_tracks,
+                        &tracks,
+                        self.selected_track.as_ref(),
+                    );
                     self.mood_tracks = tracks;
                 }
                 AppEvent::CasterHubChartsLoaded(tracks) => {
@@ -439,6 +518,8 @@ impl RadioCasterApp {
                             self.is_onboarding_dj_prompt = true;
                             self.is_onboarding_open = false;
                             self.onboarding_step = 0;
+                        } else if cfg.last_seen_version != APP_VERSION {
+                            self.is_changelog_open = true;
                         }
                     }
                     self.config = cfg.clone();
@@ -527,7 +608,7 @@ impl RadioCasterApp {
 
 impl eframe::App for RadioCasterApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.process_events();
+        self.process_events(ctx);
 
         let audio_state = self.audio.get_state();
         if audio_state.is_playing || audio_state.is_loading {
@@ -607,11 +688,22 @@ impl eframe::App for RadioCasterApp {
                     ));
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(mono_text(
-                            "Ctrl+F Cari  •  Ctrl+, Pengaturan  •  Space Preview",
-                            10.5,
-                            TEXT_MUTED,
-                        ));
+                        let shortcut_resp = ui
+                            .add(
+                                egui::Label::new(mono_text(
+                                    "Ctrl+F Cari  •  Ctrl+M Mini  •  Ctrl+, Pengaturan",
+                                    10.5,
+                                    TEXT_MUTED,
+                                ))
+                                .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Klik untuk melihat daftar lengkap pintasan keyboard");
+                        if shortcut_resp.clicked() {
+                            self.draft_config = self.config.clone();
+                            self.settings_tab = SettingsTab::Shortcuts;
+                            self.is_settings_open = true;
+                        }
                     });
                 });
             });
@@ -684,6 +776,7 @@ impl eframe::App for RadioCasterApp {
         crate::ui::modals::settings_modal::render_settings_modal(&ctx, self);
         crate::ui::modals::lyrics_modal::render_lyrics_modal(&ctx, self);
         crate::ui::modals::update_modal::render_update_modal(&ctx, self);
+        crate::ui::modals::changelog_modal::render_changelog_modal(&ctx, self);
         crate::ui::modals::confirm_modal::render_confirm_modals(&ctx, self);
         crate::ui::onboarding::render_spotlight_tour(&ctx, self);
         render_toasts(&ctx, &mut self.toasts);

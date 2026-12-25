@@ -1,6 +1,7 @@
 pub mod audio_player;
 pub mod cache_service;
 pub mod db_service;
+pub mod discord_rpc;
 pub mod mobile_hub;
 pub mod radioboss_service;
 pub mod settings_service;

@@ -15,6 +15,7 @@ use crate::models::track::{HistoryItem, TrackItem};
 use crate::services::audio_player::AudioPlayerService;
 use crate::services::cache_service::CacheService;
 use crate::services::db_service::DatabaseService;
+use crate::services::discord_rpc::{DiscordPresenceUpdate, DiscordRpcService};
 use crate::services::mobile_hub::MobileHub;
 use crate::services::radioboss_service::RadioBossService;
 use crate::services::settings_service::SettingsService;
@@ -47,6 +48,7 @@ pub fn spawn_backend_workers(
 ) {
     let auto_refresh = Arc::new(AtomicBool::new(true));
     let last_status_playing = Arc::new(AtomicBool::new(false));
+    let discord_rpc = DiscordRpcService::new();
     let cached_playlist: Arc<std::sync::Mutex<Vec<PlaylistItem>>> =
         Arc::new(std::sync::Mutex::new(Vec::new()));
 
@@ -117,8 +119,34 @@ pub fn spawn_backend_workers(
         let auto_ref = auto_refresh.clone();
         let is_playing_flag = last_status_playing.clone();
         let playlist_cache = cached_playlist.clone();
+        let discord = discord_rpc.clone();
 
         tokio::spawn(async move {
+            let station_hash = services.telemetry.station_hash.clone();
+            let build_station_url = |base: &str| -> String {
+                let clean = base.trim().trim_end_matches('/');
+                let root = if clean.is_empty() {
+                    "https://casterhub.oktaa.my.id"
+                } else {
+                    clean
+                };
+                format!("{root}/station/{station_hash}")
+            };
+
+            // Cache resolved cover art per track title so we only look it up once per song
+            let discord_cover_cache: Arc<std::sync::Mutex<(String, Option<String>)>> =
+                Arc::new(std::sync::Mutex::new((String::new(), None)));
+
+            // Send initial Discord Rich Presence immediately at startup without waiting for poll failures
+            let init_cfg = services.settings.get_config();
+            if init_cfg.enable_discord_rpc {
+                discord.update(DiscordPresenceUpdate::Standby {
+                    client_id: init_cfg.discord_client_id.clone(),
+                    dj_name: init_cfg.station_public_name.clone(),
+                    casterhub_url: build_station_url(&init_cfg.casterhub_url),
+                });
+            }
+
             let mut fail_streak: u8 = 0;
             loop {
                 if auto_ref.load(Ordering::Relaxed) {
@@ -133,14 +161,62 @@ pub fn spawn_backend_workers(
                             .unwrap_or(false);
                         is_playing_flag.store(playing, Ordering::Relaxed);
 
-                        // 3-tier CasterHub sync: report on-air track and sync immediately on track/state transitions
+                        // Resolve cover art once per playing track title (used by both Discord RPC & CasterHub now_playing)
+                        let resolved_cover: Option<String> = if playing {
+                            if let Some(ref np) = status.now_playing {
+                                let mut guard = discord_cover_cache.lock().unwrap();
+                                if guard.0 != np.title {
+                                    let local_thumb = services
+                                        .db
+                                        .find_thumbnail_by_title(&np.title);
+                                    *guard = (np.title.clone(), local_thumb.clone());
+                                    if local_thumb.is_none() {
+                                        let ytm = services.ytmusic.clone();
+                                        let cache_ref = discord_cover_cache.clone();
+                                        let lookup_title = np.title.clone();
+                                        tokio::spawn(async move {
+                                            if let Ok(results) =
+                                                ytm.search_songs(&lookup_title, 1).await
+                                            {
+                                                if let Some(thumb) = results
+                                                    .into_iter()
+                                                    .find_map(|t| t.thumbnail_url)
+                                                {
+                                                    let mut g = cache_ref.lock().unwrap();
+                                                    if g.0 == lookup_title {
+                                                        g.1 = Some(thumb);
+                                                    }
+                                                }
+                                            }
+                                        });
+                                    }
+                                }
+                                guard.1.clone()
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+
+                        // 3-tier CasterHub sync: report on-air track (with cover art) and sync on transitions
                         let onair_changed = if playing {
                             if let Some(ref np) = status.now_playing {
                                 let parts: Vec<&str> = np.title.splitn(2, " - ").collect();
                                 if parts.len() == 2 {
-                                    services.telemetry.set_onair_track(parts[1], parts[0], "")
+                                    services.telemetry.set_onair_track(
+                                        parts[1],
+                                        parts[0],
+                                        "",
+                                        resolved_cover.as_deref(),
+                                    )
                                 } else {
-                                    services.telemetry.set_onair_track(&np.title, "", "")
+                                    services.telemetry.set_onair_track(
+                                        &np.title,
+                                        "",
+                                        "",
+                                        resolved_cover.as_deref(),
+                                    )
                                 }
                             } else {
                                 false
@@ -167,6 +243,33 @@ pub fn spawn_backend_workers(
                             &cfg.target_playlist_tab,
                             cfg.mobile_allow_transport,
                         );
+
+                        // Update Discord Rich Presence (non-blocking, silent when Discord is closed)
+                        let hub_url = build_station_url(&cfg.casterhub_url);
+                        if !cfg.enable_discord_rpc {
+                            discord.update(DiscordPresenceUpdate::Disabled);
+                        } else if playing {
+                            if let Some(ref np) = status.now_playing {
+                                let pos_secs = parse_mm_ss_secs(np.position.as_deref().unwrap_or(""));
+                                let dur_secs = parse_mm_ss_secs(np.duration.as_deref().unwrap_or(""));
+                                discord.update(DiscordPresenceUpdate::Playing {
+                                    client_id: cfg.discord_client_id.clone(),
+                                    title: np.title.clone(),
+                                    dj_name: cfg.station_public_name.clone(),
+                                    cover_url: resolved_cover,
+                                    casterhub_url: hub_url,
+                                    position_secs: pos_secs,
+                                    duration_secs: dur_secs,
+                                });
+                            }
+                        } else {
+                            discord.update(DiscordPresenceUpdate::Standby {
+                                client_id: cfg.discord_client_id.clone(),
+                                dj_name: cfg.station_public_name.clone(),
+                                casterhub_url: hub_url,
+                            });
+                        }
+
                         emit_poll(AppEvent::StatusUpdated { status });
 
                         if let Ok(pl) = services.radioboss.get_playlist(&cfg, 50).await {
@@ -190,6 +293,15 @@ pub fn spawn_backend_workers(
                                 &cfg.target_playlist_tab,
                                 cfg.mobile_allow_transport,
                             );
+                            if !cfg.enable_discord_rpc {
+                                discord.update(DiscordPresenceUpdate::Disabled);
+                            } else {
+                                discord.update(DiscordPresenceUpdate::Standby {
+                                    client_id: cfg.discord_client_id.clone(),
+                                    dj_name: cfg.station_public_name.clone(),
+                                    casterhub_url: build_station_url(&cfg.casterhub_url),
+                                });
+                            }
                             emit_poll(AppEvent::StatusUpdated { status });
                         }
                     }
@@ -1235,4 +1347,26 @@ fn spawn_update_download(
         done_flag.store(true, Ordering::Relaxed);
         let _ = poller.await;
     });
+}
+
+fn parse_mm_ss_secs(raw: &str) -> u64 {
+    let clean = raw.trim();
+    if clean.is_empty() {
+        return 0;
+    }
+    let parts: Vec<&str> = clean.split(':').collect();
+    match parts.len() {
+        2 => {
+            let m = parts[0].parse::<u64>().unwrap_or(0);
+            let s = parts[1].parse::<u64>().unwrap_or(0);
+            m * 60 + s
+        }
+        3 => {
+            let h = parts[0].parse::<u64>().unwrap_or(0);
+            let m = parts[1].parse::<u64>().unwrap_or(0);
+            let s = parts[2].parse::<u64>().unwrap_or(0);
+            h * 3600 + m * 60 + s
+        }
+        _ => clean.parse::<u64>().unwrap_or(0),
+    }
 }

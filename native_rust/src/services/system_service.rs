@@ -6,9 +6,12 @@ use crate::models::system::SystemSpecs;
 /// Detects local host OS, CPU cores, and RAM to recommend Low-Spec vs Studio High audio preset.
 pub fn get_system_specs() -> SystemSpecs {
     let mut ram_gb = 8.0;
-    if let Ok(mut sys) = System::new_all() {
+    if let Ok(mut sys) = System::new() {
         sys.refresh_memory();
-        ram_gb = ((sys.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0)) * 10.0).round() / 10.0;
+        let total_mem = sys.total_memory();
+        if total_mem > 0 {
+            ram_gb = ((total_mem as f64 / (1024.0 * 1024.0 * 1024.0)) * 10.0).round() / 10.0;
+        }
     }
 
     let cpu_cores = std::thread::available_parallelism()

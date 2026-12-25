@@ -1,29 +1,27 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText,
     Stroke, Visuals,
 };
 
-// Studio Broadcast Console Colors (DESIGN.md)
-pub const CHASSIS_BG: Color32 = Color32::from_rgb(9, 9, 11); // #09090B
-pub const DECK_BG: Color32 = Color32::from_rgb(18, 18, 22); // #121216
-pub const CONTROL_BG: Color32 = Color32::from_rgb(28, 28, 34); // #1C1C22
-pub const BORDER_COLOR: Color32 = Color32::from_rgb(39, 39, 48); // #272730
-pub const SLATE_BTN: Color32 = Color32::from_rgb(39, 39, 48); // #272730
+static CJK_FONT_LOADED: AtomicBool = AtomicBool::new(false);
+static HANGUL_FONT_LOADED: AtomicBool = AtomicBool::new(false);
 
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(244, 244, 246); // #F4F4F6
-pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(161, 161, 170); // #A1A1AA
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(113, 113, 122); // #71717A
+/// Downscales remote cover art URLs for small UI thumbnails so egui doesn't pin 544x544 RGBA textures in RAM.
+pub fn ui_thumb_uri(raw: &str) -> String {
+    if raw.contains("googleusercontent.com") {
+        if let Some(eq_idx) = raw.rfind('=') {
+            return format!("{}=w120-h120-l90-rj", &raw[..eq_idx]);
+        }
+    }
+    if raw.ends_with("/hqdefault.jpg") {
+        return raw.replace("/hqdefault.jpg", "/mqdefault.jpg");
+    }
+    raw.to_string()
+}
 
-pub const AMBER_PRIMARY: Color32 = Color32::from_rgb(245, 158, 11); // #F59E0B
-pub const AMBER_DARK_TEXT: Color32 = Color32::from_rgb(9, 9, 11); // #09090B
-pub const SIGNAL_CYAN: Color32 = Color32::from_rgb(56, 189, 248); // #38BDF8
-
-pub const STATUS_SUCCESS: Color32 = Color32::from_rgb(52, 211, 153); // #34D399
-pub const STATUS_ERROR: Color32 = Color32::from_rgb(248, 113, 113); // #F87171
-pub const STATUS_WARNING: Color32 = Color32::from_rgb(251, 191, 36); // #FBBF24
-
-/// Installs embedded Plus Jakarta Sans & JetBrains Mono fonts and configures `DESIGN.md` Studio visuals.
-pub fn configure_studio_theme(ctx: &egui::Context) {
+fn base_studio_fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
 
     fonts.font_data.insert(
@@ -74,34 +72,74 @@ pub fn configure_studio_theme(ctx: &egui::Context) {
         .families
         .insert(FontFamily::Name("bold".into()), vec!["jakarta_bold".into()]);
 
-    // Load OS multilingual/CJK fallback fonts so Chinese, Japanese, Korean, Thai, etc. render crisply.
-    #[cfg(target_os = "windows")]
-    let fallback_candidates: &[(&str, &str)] = &[
-        ("sys_cjk_sc", r"C:\Windows\Fonts\msyh.ttc"),
-        ("sys_cjk_jp", r"C:\Windows\Fonts\YuGothR.ttc"),
-        ("sys_cjk_jp_old", r"C:\Windows\Fonts\msgothic.ttc"),
-        ("sys_cjk_kr", r"C:\Windows\Fonts\malgun.ttf"),
-        ("sys_indic", r"C:\Windows\Fonts\Nirmala.ttf"),
-        ("sys_sym", r"C:\Windows\Fonts\seguiemj.ttf"),
-    ];
-    #[cfg(not(target_os = "windows"))]
-    let fallback_candidates: &[(&str, &str)] = &[
-        ("sys_cjk_noto", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-        ("sys_cjk_noto2", "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
-        ("sys_cjk_jp", "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf"),
-        ("sys_cjk_kr", "/usr/share/fonts/opentype/noto/NotoSansKR-Regular.otf"),
-        ("sys_cjk_wqy", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
-    ];
+    fonts
+}
 
-    let mut loaded_fallbacks = Vec::new();
-    for (name, path) in fallback_candidates {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert((*name).to_owned(), FontData::from_owned(bytes).into());
-            loaded_fallbacks.push((*name).to_owned());
+/// Lazily loads OS CJK/Hangul fallback fonts only when non-Latin text actually appears,
+/// avoiding ~65 MB of unused font tables at startup.
+pub fn ensure_cjk_fonts_for_text(ctx: &egui::Context, text: &str) {
+    let mut needs_cjk = false;
+    let mut needs_hangul = false;
+    for ch in text.chars() {
+        if ('\u{AC00}'..='\u{D7AF}').contains(&ch) || ('\u{1100}'..='\u{11FF}').contains(&ch) {
+            needs_hangul = true;
+        } else if ch > '\u{2E7F}' {
+            needs_cjk = true;
         }
     }
+
+    let load_cjk = needs_cjk && !CJK_FONT_LOADED.load(Ordering::Relaxed);
+    let load_hangul = needs_hangul && !HANGUL_FONT_LOADED.load(Ordering::Relaxed);
+    if !load_cjk && !load_hangul {
+        return;
+    }
+
+    if load_cjk {
+        CJK_FONT_LOADED.store(true, Ordering::Relaxed);
+    }
+    if load_hangul {
+        HANGUL_FONT_LOADED.store(true, Ordering::Relaxed);
+    }
+
+    let mut fonts = base_studio_fonts();
+    let mut loaded_fallbacks = Vec::new();
+
+    if CJK_FONT_LOADED.load(Ordering::Relaxed) {
+        #[cfg(target_os = "windows")]
+        let candidates = [r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\YuGothR.ttc"];
+        #[cfg(not(target_os = "windows"))]
+        let candidates = [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        ];
+        for path in candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                fonts
+                    .font_data
+                    .insert("sys_cjk".to_owned(), FontData::from_owned(bytes).into());
+                loaded_fallbacks.push("sys_cjk".to_owned());
+                break;
+            }
+        }
+    }
+
+    if HANGUL_FONT_LOADED.load(Ordering::Relaxed) {
+        #[cfg(target_os = "windows")]
+        let candidates = [r"C:\Windows\Fonts\malgun.ttf"];
+        #[cfg(not(target_os = "windows"))]
+        let candidates = ["/usr/share/fonts/opentype/noto/NotoSansKR-Regular.otf"];
+        for path in candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                fonts
+                    .font_data
+                    .insert("sys_hangul".to_owned(), FontData::from_owned(bytes).into());
+                loaded_fallbacks.push("sys_hangul".to_owned());
+                break;
+            }
+        }
+    }
+
     for fam in [
         FontFamily::Proportional,
         FontFamily::Monospace,
@@ -117,6 +155,30 @@ pub fn configure_studio_theme(ctx: &egui::Context) {
     }
 
     ctx.set_fonts(fonts);
+}
+
+// Studio Broadcast Console Colors (DESIGN.md)
+pub const CHASSIS_BG: Color32 = Color32::from_rgb(9, 9, 11); // #09090B
+pub const DECK_BG: Color32 = Color32::from_rgb(18, 18, 22); // #121216
+pub const CONTROL_BG: Color32 = Color32::from_rgb(28, 28, 34); // #1C1C22
+pub const BORDER_COLOR: Color32 = Color32::from_rgb(39, 39, 48); // #272730
+pub const SLATE_BTN: Color32 = Color32::from_rgb(39, 39, 48); // #272730
+
+pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(244, 244, 246); // #F4F4F6
+pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(161, 161, 170); // #A1A1AA
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(113, 113, 122); // #71717A
+
+pub const AMBER_PRIMARY: Color32 = Color32::from_rgb(245, 158, 11); // #F59E0B
+pub const AMBER_DARK_TEXT: Color32 = Color32::from_rgb(9, 9, 11); // #09090B
+pub const SIGNAL_CYAN: Color32 = Color32::from_rgb(56, 189, 248); // #38BDF8
+
+pub const STATUS_SUCCESS: Color32 = Color32::from_rgb(52, 211, 153); // #34D399
+pub const STATUS_ERROR: Color32 = Color32::from_rgb(248, 113, 113); // #F87171
+pub const STATUS_WARNING: Color32 = Color32::from_rgb(251, 191, 36); // #FBBF24
+
+/// Installs embedded Plus Jakarta Sans & JetBrains Mono fonts and configures `DESIGN.md` Studio visuals.
+pub fn configure_studio_theme(ctx: &egui::Context) {
+    ctx.set_fonts(base_studio_fonts());
 
     let mut visuals = Visuals::dark();
     visuals.dark_mode = true;

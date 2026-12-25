@@ -20,6 +20,10 @@ interface OnAirLiveCardProps {
 }
 
 function getNowPlayingThumb(st: StationItem): string {
+  const direct = st.now_playing?.thumbnail_url?.trim() || "";
+  if (direct.startsWith("http")) {
+    return direct;
+  }
   const vid = st.now_playing?.video_id?.trim() || "";
   if (vid.length >= 6 && /^[a-zA-Z0-9_-]+$/.test(vid)) {
     return `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;

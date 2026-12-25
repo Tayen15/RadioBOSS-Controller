@@ -604,6 +604,48 @@ impl DatabaseService {
         );
     }
 
+    /// Looks up a cached or recently queued track's cover art URL by matching `"Artist - Title"` or `"Title"`.
+    pub fn find_thumbnail_by_title(&self, query: &str) -> Option<String> {
+        let clean = query.trim().to_lowercase();
+        if clean.is_empty() {
+            return None;
+        }
+        let guard = self.inner.lock().unwrap();
+
+        // Check queue_history first (most recent queued track), then cached_tracks
+        let mut stmt = guard
+            .conn
+            .prepare(
+                "SELECT thumbnail_url FROM queue_history
+                 WHERE thumbnail_url LIKE 'https://%'
+                   AND (lower(title) = ?1 OR lower(coalesce(artist, '') || ' - ' || title) = ?1)
+                 ORDER BY queued_at DESC LIMIT 1",
+            )
+            .ok()?;
+        if let Ok(url) = stmt.query_row(params![&clean], |row| row.get::<_, String>(0)) {
+            if !url.trim().is_empty() {
+                return Some(url);
+            }
+        }
+
+        let mut stmt2 = guard
+            .conn
+            .prepare(
+                "SELECT thumbnail_url FROM cached_tracks
+                 WHERE thumbnail_url LIKE 'https://%'
+                   AND (lower(title) = ?1 OR lower(coalesce(artist, '') || ' - ' || title) = ?1)
+                 ORDER BY play_count DESC LIMIT 1",
+            )
+            .ok()?;
+        if let Ok(url) = stmt2.query_row(params![&clean], |row| row.get::<_, String>(0)) {
+            if !url.trim().is_empty() {
+                return Some(url);
+            }
+        }
+
+        None
+    }
+
     pub fn mark_video_evicted(&self, video_id: &str) {
         let guard = self.inner.lock().unwrap();
         let _ = guard.conn.execute(

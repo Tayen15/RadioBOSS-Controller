@@ -26,7 +26,10 @@ use crate::services::ytmusic_service::YtMusicService;
 use crate::worker::{spawn_backend_workers, BackendContext};
 
 fn main() -> eframe::Result<()> {
+    // Cap worker & blocking thread pools to keep idle RAM low on high-core CPUs.
     let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
         .enable_all()
         .build()
         .expect("Failed to create Tokio runtime");

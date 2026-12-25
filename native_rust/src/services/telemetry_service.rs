@@ -71,6 +71,7 @@ pub struct TelemetryService {
     settings: SettingsService,
     client: Client,
     state: Arc<Mutex<TelemetryInner>>,
+    sync_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 struct TelemetryInner {
@@ -78,6 +79,7 @@ struct TelemetryInner {
     last_airtime_sync: Instant,
     session_songs_dispatched: u64,
     session_cache_saved_bytes: u64,
+    unsynced_cache_saved_bytes: u64,
     latest_onair_track: Option<Value>,
 }
 
@@ -98,12 +100,20 @@ impl TelemetryService {
                 last_airtime_sync: now,
                 session_songs_dispatched: 0,
                 session_cache_saved_bytes: 0,
+                unsynced_cache_saved_bytes: 0,
                 latest_onair_track: None,
             })),
+            sync_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
-    pub fn set_onair_track(&self, title: &str, artist: &str, video_id: &str) -> bool {
+    pub fn set_onair_track(
+        &self,
+        title: &str,
+        artist: &str,
+        video_id: &str,
+        thumbnail_url: Option<&str>,
+    ) -> bool {
         if title.trim().is_empty() {
             return false;
         }
@@ -111,6 +121,7 @@ impl TelemetryService {
             "title": title,
             "artist": artist,
             "video_id": video_id,
+            "thumbnail_url": thumbnail_url.unwrap_or(""),
         });
         let mut guard = self.state.lock().unwrap();
         let changed = guard.latest_onair_track.as_ref() != Some(&next);
@@ -183,11 +194,13 @@ impl TelemetryService {
             guard.session_songs_dispatched += 1;
             if is_from_cache && file_size_bytes > 0 {
                 guard.session_cache_saved_bytes += file_size_bytes;
+                guard.unsynced_cache_saved_bytes += file_size_bytes;
             }
             guard.latest_onair_track = Some(json!({
                 "title": if clean_title.is_empty() { &track.title } else { clean_title },
                 "artist": if clean_artist.is_empty() { track.primary_artist() } else { clean_artist },
                 "video_id": &track.video_id,
+                "thumbnail_url": track.thumbnail_url.as_deref().unwrap_or(""),
             }));
         }
 
@@ -215,24 +228,22 @@ impl TelemetryService {
     }
 
     pub async fn sync_outbox_to_casterhub(&self) -> bool {
+        // Serialize syncs so overlapping triggers never resend the same outbox batch or double-count deltas
+        let _sync_guard = self.sync_lock.lock().await;
+
         let mut cfg = self.settings.get_config();
         if !cfg.enable_telemetry {
             return false;
         }
 
-        let (delta_airtime, cache_saved_bytes, latest_onair) = {
+        let (delta_airtime, cache_delta_bytes, latest_onair) = {
             let mut guard = self.state.lock().unwrap();
-            let delta = guard.last_airtime_sync.elapsed().as_secs();
-            if delta >= 60 {
-                guard.last_airtime_sync = Instant::now();
-            }
-            (delta, guard.session_cache_saved_bytes, guard.latest_onair_track.clone())
+            let delta = guard.last_airtime_sync.elapsed().as_secs().min(3600);
+            guard.last_airtime_sync = Instant::now();
+            let cache_delta = guard.unsynced_cache_saved_bytes;
+            guard.unsynced_cache_saved_bytes = 0;
+            (delta, cache_delta, guard.latest_onair_track.clone())
         };
-
-        if delta_airtime >= 60 {
-            cfg.total_airtime_seconds = cfg.total_airtime_seconds.saturating_add(delta_airtime);
-            let _ = self.settings.update_config(cfg.clone());
-        }
 
         let pending = self.db.pop_telemetry_outbox(25);
         let ids: Vec<String> = pending
@@ -247,7 +258,7 @@ impl TelemetryService {
             "enable_online_requests": cfg.enable_online_requests,
             "app_version": APP_VERSION,
             "airtime_delta_seconds": delta_airtime,
-            "cache_saved_bytes": cache_saved_bytes,
+            "cache_saved_bytes": cache_delta_bytes,
             "events": pending,
         });
         if let Some(onair) = latest_onair {
@@ -258,8 +269,20 @@ impl TelemetryService {
         if let Ok(resp) = self.client.post(&endpoint).json(&payload).send().await {
             if resp.status().is_success() {
                 self.db.delete_telemetry_outbox_ids(&ids);
+                if delta_airtime > 0 {
+                    cfg.total_airtime_seconds =
+                        cfg.total_airtime_seconds.saturating_add(delta_airtime);
+                    let _ = self.settings.update_config(cfg);
+                }
                 return true;
             }
+        }
+
+        // Restore unsynced cache bytes on failure so they aren't lost
+        if cache_delta_bytes > 0 {
+            let mut guard = self.state.lock().unwrap();
+            guard.unsynced_cache_saved_bytes =
+                guard.unsynced_cache_saved_bytes.saturating_add(cache_delta_bytes);
         }
         false
     }

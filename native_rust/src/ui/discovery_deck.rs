@@ -53,11 +53,45 @@ pub fn render_discovery_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
                 && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                 || amber_button(
                     ui,
-                    if is_busy { "Memproses..." } else { "Cari" },
+                    if is_busy { "Mencari..." } else { "Cari" },
                 )
                 .clicked();
 
-            if submitted && !is_busy {
+            // Live debounced auto-search: trigger automatically 450ms after typing stops
+            if edit_resp.changed() {
+                let q = app.omnibox_input.trim().to_string();
+                if q.is_empty() {
+                    app.search_debounce_deadline = None;
+                    app.last_search_query.clear();
+                } else if q.starts_with("http://") || q.starts_with("https://") {
+                    app.search_debounce_deadline = None;
+                } else if q.chars().count() >= 2 {
+                    app.search_debounce_deadline =
+                        Some(std::time::Instant::now() + std::time::Duration::from_millis(450));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(460));
+                } else {
+                    app.search_debounce_deadline = None;
+                }
+            }
+
+            let auto_fire = if let Some(deadline) = app.search_debounce_deadline {
+                if std::time::Instant::now() >= deadline {
+                    app.search_debounce_deadline = None;
+                    let q = app.omnibox_input.trim();
+                    q.chars().count() >= 2 && q != app.last_search_query
+                } else {
+                    ui.ctx().request_repaint_after(
+                        deadline.saturating_duration_since(std::time::Instant::now()),
+                    );
+                    false
+                }
+            } else {
+                false
+            };
+
+            if (submitted || auto_fire) && !is_busy {
+                app.search_debounce_deadline = None;
                 let q = app.omnibox_input.trim().to_string();
                 if !q.is_empty() {
                     if q.starts_with("http://") || q.starts_with("https://") {
@@ -164,7 +198,7 @@ pub fn render_tracklist_row(
                 // Album Thumbnail
                 if let Some(ref thumb) = track.thumbnail_url {
                     ui.add(
-                        egui::Image::from_uri(thumb)
+                        egui::Image::from_uri(crate::ui::theme::ui_thumb_uri(thumb))
                             .fit_to_exact_size(egui::vec2(38.0, 38.0))
                             .corner_radius(CornerRadius::same(6)),
                     );
@@ -264,57 +298,119 @@ pub fn render_tracklist_row(
     }
 }
 
+/// Styled compact row item for right-click context menus with clean padding and hover feedback.
+fn context_menu_item(ui: &mut egui::Ui, width: f32, label: &str, accent: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::click());
+    let hovered = resp.hovered();
+
+    if hovered {
+        let fill = if accent {
+            egui::Color32::from_rgba_unmultiplied(245, 158, 11, 28)
+        } else {
+            egui::Color32::from_rgb(38, 38, 46)
+        };
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), fill);
+    }
+
+    let text_col = if accent {
+        AMBER_PRIMARY
+    } else if hovered {
+        egui::Color32::WHITE
+    } else {
+        TEXT_PRIMARY
+    };
+    let text_pos = egui::pos2(rect.left() + 8.0, rect.center().y);
+    ui.painter().text(
+        text_pos,
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(12.0),
+        text_col,
+    );
+
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn context_menu_divider(ui: &mut egui::Ui, width: f32) {
+    ui.add_space(3.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, egui::Color32::from_rgb(40, 40, 48));
+    ui.add_space(3.0);
+}
+
 /// Reusable right-click context menu for song rows across Search and Recommendations.
 pub fn track_context_menu(resp: &egui::Response, app: &mut RadioCasterApp, track: &TrackItem) {
     resp.context_menu(|ui| {
-        ui.set_min_width(185.0);
-        if ui.button("Muat ke Deck Persiapan").clicked() {
-            app.select_track(track.clone());
-            ui.close();
-        }
-        if ui.button("Putar Berikutnya (Next)").clicked() {
-            app.send_cmd(AppCommand::QueueTrack {
-                track: track.clone(),
-                pos: -2,
-                use_cache: true,
-                target_tab: app.active_tab.clone(),
-                skip_repeat_check: false,
+        const MENU_W: f32 = 192.0;
+        ui.set_width(MENU_W);
+        ui.set_max_width(MENU_W);
+        Frame::NONE
+            .inner_margin(Margin::symmetric(2, 2))
+            .show(ui, |ui| {
+                ui.set_width(MENU_W - 4.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                let row_w = MENU_W - 4.0;
+
+                if context_menu_item(ui, row_w, "Muat ke Deck Persiapan", false).clicked() {
+                    app.select_track(track.clone());
+                    ui.close();
+                }
+                if context_menu_item(ui, row_w, "Putar Berikutnya (Next)", true).clicked() {
+                    app.send_cmd(AppCommand::QueueTrack {
+                        track: track.clone(),
+                        pos: -2,
+                        use_cache: true,
+                        target_tab: app.active_tab.clone(),
+                        skip_repeat_check: false,
+                    });
+                    ui.close();
+                }
+                if context_menu_item(ui, row_w, "Tambah ke Antrean (Bawah)", false).clicked() {
+                    app.send_cmd(AppCommand::QueueTrack {
+                        track: track.clone(),
+                        pos: -1,
+                        use_cache: true,
+                        target_tab: app.active_tab.clone(),
+                        skip_repeat_check: false,
+                    });
+                    ui.close();
+                }
+
+                context_menu_divider(ui, row_w);
+
+                if context_menu_item(ui, row_w, "Pratinjau Audio", false).clicked() {
+                    app.send_cmd(AppCommand::StartAudioPreview(track.clone()));
+                    ui.close();
+                }
+                if context_menu_item(ui, row_w, "Lihat Cue & Lirik", false).clicked() {
+                    app.select_track(track.clone());
+                    app.is_lyrics_open = true;
+                    app.lyrics_modal_tab = crate::app::LyricsModalTab::CueSheet;
+                    ui.close();
+                }
+                if context_menu_item(ui, row_w, "Tambah ke Set Playlist", false).clicked() {
+                    app.add_to_set_picker_track = Some(track.clone());
+                    app.send_cmd(AppCommand::LoadPlaylistSets);
+                    ui.close();
+                }
+
+                context_menu_divider(ui, row_w);
+
+                if context_menu_item(ui, row_w, "Salin Artis - Judul", false).clicked() {
+                    let artist = track.artists_joined();
+                    let text = if artist.trim().is_empty() {
+                        track.title.clone()
+                    } else {
+                        format!("{} - {}", artist.trim(), track.title.trim())
+                    };
+                    ui.ctx().copy_text(text);
+                    app.toasts.push(crate::ui::toast::ToastItem::success(
+                        "Disalin: Artis - Judul",
+                    ));
+                    ui.close();
+                }
             });
-            ui.close();
-        }
-        if ui.button("Tambah ke Antrean (Bawah)").clicked() {
-            app.send_cmd(AppCommand::QueueTrack {
-                track: track.clone(),
-                pos: -1,
-                use_cache: true,
-                target_tab: app.active_tab.clone(),
-                skip_repeat_check: false,
-            });
-            ui.close();
-        }
-        ui.separator();
-        if ui.button("Pratinjau Audio").clicked() {
-            app.send_cmd(AppCommand::StartAudioPreview(track.clone()));
-            ui.close();
-        }
-        if ui.button("Lihat Cue & Lirik").clicked() {
-            app.select_track(track.clone());
-            app.is_lyrics_open = true;
-            app.lyrics_modal_tab = crate::app::LyricsModalTab::CueSheet;
-            ui.close();
-        }
-        if ui.button("Tambah ke Set Playlist").clicked() {
-            app.add_to_set_picker_track = Some(track.clone());
-            app.send_cmd(AppCommand::LoadPlaylistSets);
-            ui.close();
-        }
-        ui.separator();
-        if ui.button("Salin Judul & Artis").clicked() {
-            let text = format!("{} - {}", track.artists_joined(), track.title);
-            ui.ctx().copy_text(text);
-            app.toasts
-                .push(crate::ui::toast::ToastItem::success("Judul & artis disalin ke clipboard"));
-            ui.close();
-        }
     });
 }

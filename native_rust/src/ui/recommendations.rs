@@ -145,7 +145,7 @@ fn render_featured_rec_banner(ui: &mut egui::Ui, app: &mut RadioCasterApp, track
             ui.horizontal(|ui| {
                 if let Some(ref thumb) = track.thumbnail_url {
                     ui.add(
-                        egui::Image::from_uri(thumb)
+                        egui::Image::from_uri(crate::ui::theme::ui_thumb_uri(thumb))
                             .fit_to_exact_size(egui::vec2(54.0, 54.0))
                             .corner_radius(CornerRadius::same(8)),
                     );
@@ -618,7 +618,7 @@ fn render_rec_track_list(
                 ui.label(mono_text(format!("{:02}", i + 1), 11.5, TEXT_MUTED));
                 if let Some(ref thumb) = t.thumbnail_url {
                     ui.add(
-                        egui::Image::from_uri(thumb)
+                        egui::Image::from_uri(crate::ui::theme::ui_thumb_uri(thumb))
                             .fit_to_exact_size(egui::vec2(34.0, 34.0))
                             .corner_radius(CornerRadius::same(6)),
                     );

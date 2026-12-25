@@ -24,7 +24,9 @@ export default async function StationDetailPage({
   const isOnline = station?.is_online ?? false;
   const nowPlaying = station?.now_playing?.title ? station.now_playing : null;
   const nowThumb =
-    nowPlaying?.video_id && nowPlaying.video_id.length >= 6
+    nowPlaying?.thumbnail_url && nowPlaying.thumbnail_url.startsWith("http")
+      ? nowPlaying.thumbnail_url
+      : nowPlaying?.video_id && nowPlaying.video_id.length >= 6
       ? `https://i.ytimg.com/vi/${nowPlaying.video_id}/hqdefault.jpg`
       : "";
 

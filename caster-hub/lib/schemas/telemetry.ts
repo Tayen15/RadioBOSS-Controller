@@ -20,6 +20,7 @@ export const NowPlayingTrackSchema = z.object({
   video_id: z.string().optional().default(""),
   title: z.string().optional().default(""),
   artist: z.string().optional().default(""),
+  thumbnail_url: z.string().optional().default(""),
   duration: z.string().optional().default(""),
 });
 

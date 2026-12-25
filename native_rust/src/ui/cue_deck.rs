@@ -5,10 +5,10 @@ use crate::events::AppCommand;
 use crate::services::audio_player::AudioPreviewState;
 use crate::services::title_cleaner::clean_broadcast_title;
 use crate::ui::theme::{
-    amber_button_sized, bold_text, lcd_frame, lerp_color, module_frame, mono_text, semibold_text,
-    slate_button, slate_button_sized, status_pill, AMBER_DARK_TEXT, AMBER_PRIMARY, BORDER_COLOR,
-    CONTROL_BG, SIGNAL_CYAN, SLATE_BTN, STATUS_ERROR, STATUS_SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
-    TEXT_SECONDARY,
+    amber_button_sized, bold_text, copy_feedback_button, lcd_frame, lerp_color, module_frame,
+    mono_text, semibold_text, slate_button, slate_button_sized, status_pill, AMBER_DARK_TEXT,
+    AMBER_PRIMARY, BORDER_COLOR, CONTROL_BG, SIGNAL_CYAN, SLATE_BTN, STATUS_ERROR, STATUS_SUCCESS,
+    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 pub fn render_cue_deck(
@@ -54,7 +54,7 @@ pub fn render_cue_deck(
             ui.horizontal(|ui| {
                 if let Some(ref thumb) = track.thumbnail_url {
                     ui.add(
-                        egui::Image::from_uri(thumb)
+                        egui::Image::from_uri(crate::ui::theme::ui_thumb_uri(thumb))
                             .fit_to_exact_size(egui::vec2(72.0, 72.0))
                             .corner_radius(CornerRadius::same(8)),
                     );
@@ -128,10 +128,21 @@ pub fn render_cue_deck(
 
         ui.add_space(8.0);
 
-        // Pre-Queue Metadata Editor + Rapikan Judul
+        // Pre-Queue Metadata Editor + Rapikan Judul + Salin
         ui.horizontal(|ui| {
             ui.label(semibold_text("Metadata Siaran", 11.5, TEXT_SECONDARY));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                if copy_feedback_button(ui, "deck_copy_artist_title", "Salin", "Tersalin!") {
+                    let artist = app.edit_artist.trim();
+                    let title = app.edit_title.trim();
+                    let text = if artist.is_empty() {
+                        title.to_string()
+                    } else {
+                        format!("{artist} - {title}")
+                    };
+                    ui.ctx().copy_text(text);
+                }
                 if slate_button(ui, "Rapikan Judul").clicked() {
                     app.edit_title = clean_broadcast_title(&app.edit_title);
                 }

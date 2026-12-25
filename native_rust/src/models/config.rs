@@ -84,6 +84,9 @@ pub struct AppConfig {
     pub mobile_access_pin: String,
     pub mobile_allow_transport: bool,
     pub has_completed_onboarding: bool,
+    pub last_seen_version: String,
+    pub enable_discord_rpc: bool,
+    pub discord_client_id: String,
 }
 
 impl Default for AppConfig {
@@ -114,6 +117,9 @@ impl Default for AppConfig {
             mobile_access_pin: "246810".to_string(),
             mobile_allow_transport: true,
             has_completed_onboarding: false,
+            last_seen_version: String::new(),
+            enable_discord_rpc: true,
+            discord_client_id: String::new(),
         }
     }
 }

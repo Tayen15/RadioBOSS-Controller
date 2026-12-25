@@ -55,8 +55,41 @@ export async function POST(request: Request) {
     if (public_stream_url && public_stream_url.trim().length > 0) {
       stationUpdateSet.public_stream_url = public_stream_url.trim();
     }
-    // Update live now_playing only when actively playing in RadioBOSS, or clear to null when idle/stopped
-    stationUpdateSet.now_playing = now_playing && now_playing.title ? now_playing : null;
+    // Update live now_playing (enriching thumbnail_url from tracks_catalog if client omitted it)
+    let enrichedNowPlaying =
+      now_playing && now_playing.title ? { ...now_playing } : null;
+    if (enrichedNowPlaying && !enrichedNowPlaying.thumbnail_url && enrichedNowPlaying.title) {
+      const escaped = enrichedNowPlaying.title
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const hit = await db
+        .collection("tracks_catalog")
+        .findOne(
+          {
+            $or: [
+              { title: { $regex: `^${escaped}$`, $options: "i" } },
+              { master_clean_title: { $regex: `^${escaped}$`, $options: "i" } },
+            ],
+          },
+          { projection: { video_id: 1, thumbnail_url: 1 } }
+        )
+        .catch(() => null);
+      if (hit) {
+        const rawThumb =
+          typeof hit.thumbnail_url === "string" && hit.thumbnail_url.startsWith("http")
+            ? hit.thumbnail_url
+            : hit.video_id
+            ? `https://i.ytimg.com/vi/${String(hit.video_id)}/hqdefault.jpg`
+            : "";
+        if (rawThumb) {
+          enrichedNowPlaying.thumbnail_url = rawThumb;
+        }
+        if (!enrichedNowPlaying.video_id && hit.video_id) {
+          enrichedNowPlaying.video_id = String(hit.video_id);
+        }
+      }
+    }
+    stationUpdateSet.now_playing = enrichedNowPlaying;
 
     await stationsCol.updateOne(
       { station_hash },

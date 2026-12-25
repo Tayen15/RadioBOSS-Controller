@@ -101,6 +101,31 @@ impl RadioBossService {
         "127.0.0.1".to_string()
     }
 
+    fn format_connection_error(cfg: &AppConfig, err: &reqwest::Error) -> String {
+        let host = cfg
+            .radioboss_host
+            .trim()
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .trim_end_matches('/');
+        let host = if host.is_empty() { "127.0.0.1" } else { host };
+        let port = if cfg.radioboss_port == 0 {
+            9000
+        } else {
+            cfg.radioboss_port
+        };
+
+        if err.is_timeout() {
+            format!(
+                "RadioBOSS di {host}:{port} tidak merespons tepat waktu. Periksa alamat IP dan port di Pengaturan."
+            )
+        } else {
+            format!(
+                "RadioBOSS belum terbuka atau Remote Control API di {host}:{port} belum aktif."
+            )
+        }
+    }
+
     pub async fn check_status(&self, cfg: &AppConfig) -> RadioBossStatus {
         let base_url = Self::build_base_url(cfg);
         let mut params = vec![("action", "playbackinfo")];
@@ -108,15 +133,20 @@ impl RadioBossService {
             params.push(("pass", cfg.radioboss_password.as_str()));
         }
 
-        let resp = match self.client.get(&base_url).query(&params).timeout(Duration::from_secs(6)).send().await {
+        let resp = match self
+            .client
+            .get(&base_url)
+            .query(&params)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .await
+        {
             Ok(r) => r,
             Err(e) => {
                 return RadioBossStatus {
                     connected: false,
                     now_playing: None,
-                    error: Some(format!(
-                        "Tidak dapat terhubung ke RadioBOSS di {base_url} ({e}). Pastikan Web Remote Control aktif."
-                    )),
+                    error: Some(Self::format_connection_error(cfg, &e)),
                 };
             }
         };
@@ -125,14 +155,20 @@ impl RadioBossService {
             return RadioBossStatus {
                 connected: false,
                 now_playing: None,
-                error: Some("Autentikasi gagal: Password RadioBOSS salah.".to_string()),
+                error: Some(
+                    "Password Remote Control RadioBOSS tidak cocok. Periksa kembali di Pengaturan."
+                        .to_string(),
+                ),
             };
         }
         if !resp.status().is_success() {
             return RadioBossStatus {
                 connected: false,
                 now_playing: None,
-                error: Some(format!("RadioBOSS HTTP error: status {}", resp.status())),
+                error: Some(format!(
+                    "RadioBOSS menolak permintaan (kode {}). Pastikan port Remote Control tidak dipakai aplikasi lain.",
+                    resp.status().as_u16()
+                )),
             };
         }
 
@@ -214,7 +250,15 @@ impl RadioBossService {
                             let k = attr.key.as_ref().to_uppercase();
                             let v = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap_or_default().trim().to_string();
                             match k.as_str() {
-                                "STATE" => playback_state = v.to_lowercase(),
+                                "STATE" => {
+                                    let s = v.to_lowercase();
+                                    playback_state = match s.as_str() {
+                                        "play" | "playing" => "playing".to_string(),
+                                        "pause" | "paused" => "paused".to_string(),
+                                        "stop" | "stopped" => "stopped".to_string(),
+                                        _ => s,
+                                    };
+                                }
                                 "POS" => pos_str = format_ms_string(&v),
                                 "LEN" if duration_str == "00:00" => {
                                     duration_str = format_ms_string(&v);
@@ -648,11 +692,14 @@ impl RadioBossService {
                 .await
             {
                 Ok(r) => r,
-                Err(e) => return Err(format!("Tidak dapat terhubung ke RadioBOSS: {e}")),
+                Err(e) => return Err(Self::format_connection_error(cfg, &e)),
             };
 
             if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 {
-                return Err("Autentikasi gagal: Password RadioBOSS salah.".to_string());
+                return Err(
+                    "Password Remote Control RadioBOSS tidak cocok. Periksa kembali di Pengaturan."
+                        .to_string(),
+                );
             }
             if !resp.status().is_success() {
                 continue;
@@ -851,6 +898,14 @@ mod tests {
         assert_eq!(np.position.as_deref(), Some("00:45"));
         assert_eq!(np.duration.as_deref(), Some("04:02"));
         assert_eq!(np.listeners, Some(12));
+
+        // RadioBOSS 7.x emits state="play" / "pause" / "stop"
+        let xml_v7 = "<Info><CurrentTrack><TRACK ARTIST=\"Rex Orange County\" TITLE=\"Hannah Montana\" DURATION=\"03:33\"/></CurrentTrack><Playback pos=\"51295\" len=\"213006\" state=\"play\"/></Info>";
+        let status_v7 = RadioBossService::parse_playback_info(xml_v7);
+        assert!(status_v7.connected);
+        let np_v7 = status_v7.now_playing.unwrap();
+        assert_eq!(np_v7.status, "playing");
+        assert_eq!(np_v7.position.as_deref(), Some("00:51"));
     }
 
     #[test]

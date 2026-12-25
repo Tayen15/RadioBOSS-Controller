@@ -270,6 +270,8 @@ pub fn render_spotlight_tour(ctx: &egui::Context, app: &mut RadioCasterApp) {
                 if !app.config.has_completed_onboarding {
                     app.config.has_completed_onboarding = true;
                     app.draft_config.has_completed_onboarding = true;
+                    app.config.last_seen_version = crate::models::APP_VERSION.to_string();
+                    app.draft_config.last_seen_version = crate::models::APP_VERSION.to_string();
                     app.send_cmd(AppCommand::SaveSettings(app.config.clone()));
                 }
             }
