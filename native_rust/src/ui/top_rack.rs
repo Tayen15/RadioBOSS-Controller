@@ -222,7 +222,7 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
             };
 
             let avail_w = ui.available_width();
-            let transport_w = 290.0_f32;
+            let transport_w = 258.0_f32;
             let lcd_w = (avail_w - transport_w - 14.0).max(240.0);
 
             ui.horizontal(|ui| {
@@ -414,17 +414,50 @@ pub fn render_top_rack(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_enabled_ui(app.rb_status.connected, |ui| {
-                        if danger_button(ui, "■ Stop").clicked() {
+                        if danger_button(ui, "■ Stop")
+                            .on_hover_text("Hentikan pemutaran siaran")
+                            .clicked()
+                        {
                             app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Stop));
                         }
-                        if slate_button(ui, ">> Lewati").clicked() {
+                        if slate_button(ui, ">> Lewati")
+                            .on_hover_text("Lanjut ke lagu berikutnya di antrean")
+                            .clicked()
+                        {
                             app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Next));
                         }
-                        if slate_button(ui, "|| Jeda").clicked() {
-                            app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Pause));
-                        }
-                        if amber_button(ui, "▶ Putar").clicked() {
-                            app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Play));
+
+                        // Smart Play / Pause / Resume toggle: RadioBOSS `pause` resumes from exact timestamp,
+                        // while `play` restarts from 00:00.
+                        match status_str {
+                            "playing" => {
+                                if slate_button(ui, "|| Jeda")
+                                    .on_hover_text("Jeda sementara (posisi waktu tetap tersimpan)")
+                                    .clicked()
+                                {
+                                    app.send_cmd(AppCommand::PlaybackControl(
+                                        PlaybackAction::Pause,
+                                    ));
+                                }
+                            }
+                            "paused" => {
+                                if amber_button(ui, "▶ Lanjutkan")
+                                    .on_hover_text("Lanjutkan lagu dari posisi jeda terakhir")
+                                    .clicked()
+                                {
+                                    app.send_cmd(AppCommand::PlaybackControl(
+                                        PlaybackAction::Pause,
+                                    ));
+                                }
+                            }
+                            _ => {
+                                if amber_button(ui, "▶ Putar")
+                                    .on_hover_text("Mulai pemutaran di RadioBOSS")
+                                    .clicked()
+                                {
+                                    app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Play));
+                                }
+                            }
                         }
                     });
                 });
@@ -644,14 +677,35 @@ pub fn render_mini_deck(ui: &mut egui::Ui, app: &mut RadioCasterApp) {
     ui.add_space(6.0);
 
     // Row 3: Compact Transport + Quick Search
+    let mini_status: &'static str = match app
+        .rb_status
+        .now_playing
+        .as_ref()
+        .map(|n| n.status.as_str())
+    {
+        Some("playing") => "playing",
+        Some("paused") => "paused",
+        _ => "stopped",
+    };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         ui.add_enabled_ui(app.rb_status.connected, |ui| {
-            if amber_button(ui, "▶").on_hover_text("Putar").clicked() {
-                app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Play));
-            }
-            if slate_button(ui, "||").on_hover_text("Jeda").clicked() {
-                app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Pause));
+            match mini_status {
+                "playing" => {
+                    if slate_button(ui, "||").on_hover_text("Jeda").clicked() {
+                        app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Pause));
+                    }
+                }
+                "paused" => {
+                    if amber_button(ui, "▶").on_hover_text("Lanjutkan").clicked() {
+                        app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Pause));
+                    }
+                }
+                _ => {
+                    if amber_button(ui, "▶").on_hover_text("Putar").clicked() {
+                        app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Play));
+                    }
+                }
             }
             if slate_button(ui, ">>").on_hover_text("Lewati").clicked() {
                 app.send_cmd(AppCommand::PlaybackControl(PlaybackAction::Next));

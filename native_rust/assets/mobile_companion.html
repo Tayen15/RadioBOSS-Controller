@@ -158,9 +158,8 @@
         <div style="padding:14px;">
           <h2 id="npTitle" class="title">Belum ada lagu diputar</h2>
           <div class="bar-bg"><div id="npBar" class="bar-fill"></div></div>
-          <div id="transportBox" class="grid4">
-            <button class="btn amber" onclick="sendTransport('play')">Putar</button>
-            <button class="btn" onclick="sendTransport('pause')">Jeda</button>
+          <div id="transportBox" class="grid4" style="grid-template-columns:repeat(3,1fr);">
+            <button id="playPauseBtn" class="btn amber" onclick="togglePlayPause()">▶ Putar</button>
             <button class="btn" onclick="sendTransport('next')">Lewati</button>
             <button class="btn danger" onclick="confirmStop()">Stop</button>
           </div>
@@ -311,6 +310,19 @@
       const stEl = document.getElementById('npStatus');
       stEl.textContent = status === 'playing' ? 'ON-AIR' : status === 'paused' ? 'JEDA' : 'STANDBY';
       stEl.className = 'pill ' + (status === 'playing' ? 'live' : '');
+      const ppBtn = document.getElementById('playPauseBtn');
+      if (ppBtn) {
+        if (status === 'playing') {
+          ppBtn.textContent = '|| Jeda';
+          ppBtn.className = 'btn';
+        } else if (status === 'paused') {
+          ppBtn.textContent = '▶ Lanjutkan';
+          ppBtn.className = 'btn amber';
+        } else {
+          ppBtn.textContent = '▶ Putar';
+          ppBtn.className = 'btn amber';
+        }
+      }
       document.getElementById('npTitle').textContent = np ? np.title : 'RadioBOSS Standby';
       const pos = (np && np.position) || '00:00';
       const dur = (np && np.duration) || '00:00';
@@ -330,6 +342,11 @@
     }
 
     function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+    function togglePlayPause() {
+      const status = (currentState && currentState.now_playing) ? currentState.now_playing.status : 'stopped';
+      sendTransport(status === 'playing' || status === 'paused' ? 'pause' : 'play');
+    }
 
     async function sendTransport(action) {
       const r = await api('/api/mobile/transport', {
