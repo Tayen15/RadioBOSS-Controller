@@ -6,7 +6,11 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const payload = await getStationsData();
-    return NextResponse.json(payload);
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      },
+    });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Failed to query stations";
     console.error("Stations API error:", error);

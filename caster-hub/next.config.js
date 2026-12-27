@@ -28,6 +28,28 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_GIT_COMMIT_SHA: getCommitHash(),
   },
+  async headers() {
+    return [
+      {
+        source: "/api/v1/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store, no-cache, must-revalidate, max-age=0",
+          },
+        ],
+      },
+      {
+        source: "/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|opengraph-image.png).*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, must-revalidate",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 module.exports = nextConfig;

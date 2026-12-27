@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/mongodb";
 import { SyncPayloadSchema } from "@/lib/schemas/telemetry";
 import { lookupOfficialGenre, normalizeGenre } from "@/lib/genre";
@@ -32,7 +33,20 @@ export async function POST(request: Request) {
 
     // If MongoDB URI is not configured yet, return graceful mock acknowledgment
     if (!db) {
-      return NextResponse.json({
+      // Purge ISR cache immediately so listeners see fresh On-Air & chart data without hard refresh
+    try {
+      revalidatePath("/");
+      revalidatePath("/stations");
+      revalidatePath(`/station/${station_hash}`);
+      if (events.length > 0) {
+        revalidatePath("/charts");
+        revalidatePath("/analytics");
+      }
+    } catch {
+      // Safe no-op outside Next.js ISR runtime
+    }
+
+    return NextResponse.json({
         success: true,
         mock_mode: true,
         message: "Telemetry received (Database pending configuration).",
@@ -201,6 +215,19 @@ export async function POST(request: Request) {
         },
         { upsert: true }
       );
+    }
+
+    // Purge ISR cache immediately so listeners see fresh On-Air & chart data without hard refresh
+    try {
+      revalidatePath("/");
+      revalidatePath("/stations");
+      revalidatePath(`/station/${station_hash}`);
+      if (events.length > 0) {
+        revalidatePath("/charts");
+        revalidatePath("/analytics");
+      }
+    } catch {
+      // Safe no-op outside Next.js ISR runtime
     }
 
     return NextResponse.json({
